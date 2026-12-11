@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import { ArrowLeft, ArrowRight, CalendarDays, Check, Clock3, FileText, ListChecks, Plus, Users, Zap } from 'lucide-react'
+import { ArrowLeft, ArrowRight, CalendarDays, Check, Clock3, DollarSign, FileText, ListChecks, Plus, Users, Zap } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { CreateProjectDialog, CreateTaskDialog, DeleteTaskControl, EditProjectDialog, EditTaskDialog, InviteForm, ManualTimeForm, ManualTimeSettings, ProjectArchiveControl, ProjectSymbol, ReportForm, TaskStatusControl, TimerPanel } from '@/components/tracker-forms'
 import type { DashboardData } from '@/lib/tracker'
@@ -19,6 +19,42 @@ function MetricCard({ icon, label, value, foot }: { icon: ReactNode; label: stri
   )
 }
 
+const moneyFormatter = new Intl.NumberFormat('en-US', {
+  style: 'currency',
+  currency: 'USD',
+  maximumFractionDigits: 2,
+})
+
+function EarningsMetric({ data }: { data: DashboardData }) {
+  const segmentStartedAt = data.currentSession?.status === 'active'
+    ? data.currentSession.segmentStartedAt
+    : null
+  const [now, setNow] = useState(0)
+
+  useEffect(() => {
+    if (!segmentStartedAt) return
+    const update = () => setNow(Date.now())
+    update()
+    const interval = window.setInterval(update, 1000)
+    return () => window.clearInterval(interval)
+  }, [segmentStartedAt])
+
+  const liveSeconds = segmentStartedAt && now
+    ? Math.max(0, (now - new Date(segmentStartedAt).getTime()) / 1000)
+    : 0
+  const totalSeconds = data.metrics.allTimeSeconds + liveSeconds
+  const earnings = (totalSeconds / 3600) * (Number(data.profile.hourlyRate) || 0)
+
+  return (
+    <MetricCard
+      icon={<DollarSign size={15} />}
+      label="All-time earnings"
+      value={moneyFormatter.format(earnings)}
+      foot={`${Math.floor(totalSeconds / 60)} tracked minutes`}
+    />
+  )
+}
+
 function Metrics({ data }: { data: DashboardData }) {
   return (
     <div className="metric-grid">
@@ -26,6 +62,7 @@ function Metrics({ data }: { data: DashboardData }) {
       <MetricCard icon={<CalendarDays size={15} />} label="Past 7 days" value={`${data.metrics.hoursWeek.toFixed(1)}h`} foot="Time connected to real work" />
       <MetricCard icon={<Zap size={15} />} label={data.role === 'manager' ? 'Working now' : 'Timer status'} value={data.role === 'manager' ? `${data.metrics.activeWorkers}` : data.currentSession?.status === 'active' ? 'On' : 'Off'} foot={data.role === 'manager' ? 'Teammates with an active timer' : data.currentSession?.status === 'paused' ? 'Your timer is paused' : 'Your personal timer'} />
       <MetricCard icon={<ListChecks size={15} />} label="Open tasks" value={`${data.metrics.openTasks}`} foot={data.role === 'manager' ? 'Across active projects' : 'Assigned or available to you'} />
+      <EarningsMetric data={data} />
     </div>
   )
 }

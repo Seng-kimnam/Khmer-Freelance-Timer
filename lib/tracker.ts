@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, isNull, or } from 'drizzle-orm'
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm'
 import { currentUser } from '@clerk/nextjs/server'
 import { db } from '@/lib/db'
 import {
@@ -59,7 +59,7 @@ export type DashboardData = {
   company: { id: string; name: string; manualTimeEnabled: boolean }
   companies: Array<{ id: string; name: string; role: MemberRole }>
   role: MemberRole
-  metrics: { hoursToday: number; hoursWeek: number; activeWorkers: number; openTasks: number }
+  metrics: { hoursToday: number; hoursWeek: number; allTimeSeconds: number; activeWorkers: number; openTasks: number }
   weeklyHours: Array<{ label: string; hours: number; date: string }>
   projects: Array<{ id: string; name: string; description: string; status: string; taskCount: number; completedCount: number; peopleCount: number }>
   tasks: Array<{ id: string; title: string; projectId: string; projectName: string; status: string; assigneeId: string | null; assigneeName: string | null; dueDate: string | null }>
@@ -170,6 +170,17 @@ export async function getDashboardData(
   dayEnd.setUTCDate(dayEnd.getUTCDate() + 1)
   const hoursToday = entryRows.reduce((total, entry) => total + intervalMs(entry, today, dayEnd), 0) / 3_600_000
 
+  const [allTimeEntryTotals] = await db
+    .select({
+      seconds: sql<number>`coalesce(sum(extract(epoch from (${timeEntries.endedAt} - ${timeEntries.startedAt}))), 0)`,
+    })
+    .from(timeEntries)
+    .where(and(
+      eq(timeEntries.companyId, companyId),
+      eq(timeEntries.clerkUserId, clerkUserId),
+      isNotNull(timeEntries.endedAt),
+    ))
+
   const weeklyHours = Array.from({ length: 7 }, (_, index) => {
     const date = new Date(weekStart)
     date.setUTCDate(weekStart.getUTCDate() + index)
@@ -242,6 +253,7 @@ export async function getDashboardData(
     metrics: {
       hoursToday,
       hoursWeek,
+      allTimeSeconds: Number(allTimeEntryTotals?.seconds ?? 0),
       activeWorkers,
       openTasks: visibleTasks.filter((task) => task.status !== 'completed').length,
     },
