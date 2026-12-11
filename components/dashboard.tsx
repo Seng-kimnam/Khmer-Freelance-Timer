@@ -1,8 +1,7 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { UserButton } from "@clerk/nextjs";
 import {
   Activity,
   BriefcaseBusiness,
@@ -19,6 +18,7 @@ import {
   DashboardPanels,
   type DashboardView,
 } from "@/components/dashboard-panels";
+import { TimerExitGuard } from "@/components/timer-exit-guard";
 import type { DashboardData } from "@/lib/tracker";
 
 const navigation: Array<{
@@ -78,6 +78,24 @@ export function Dashboard({ data }: { data: DashboardData }) {
       window.removeEventListener("offline", updateConnection);
     };
   }, []);
+  useEffect(() => {
+    if (data.currentSession?.status !== "active") return;
+    let allowUnload = false;
+    const allowConfirmedTimerExit = () => {
+      allowUnload = true;
+    };
+    const warnBeforeLeaving = (event: BeforeUnloadEvent) => {
+      if (allowUnload) return;
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("app:timer-exit-confirmed", allowConfirmedTimerExit);
+    window.addEventListener("beforeunload", warnBeforeLeaving);
+    return () => {
+      window.removeEventListener("app:timer-exit-confirmed", allowConfirmedTimerExit);
+      window.removeEventListener("beforeunload", warnBeforeLeaving);
+    };
+  }, [data.currentSession?.status]);
   const navigationItems = navigation
     .filter((item) => !item.managerOnly || data.role === "manager")
     .filter((item) => !item.employeeOnly || data.role === "employee");
@@ -167,9 +185,11 @@ export function Dashboard({ data }: { data: DashboardData }) {
               <span>{data.profile.email}</span>
             </div>
             <div className="user-button-wrap">
-              <Suspense fallback={null}>
-                <UserButton />
-              </Suspense>
+              <TimerExitGuard
+                companyId={data.company.id}
+                initials={initials(data.profile.name)}
+                session={data.currentSession}
+              />
             </div>
           </div>
         </div>
@@ -193,9 +213,11 @@ export function Dashboard({ data }: { data: DashboardData }) {
               {dateLabel}
             </time>
             <span className="mobile-user">
-              <Suspense fallback={null}>
-                <UserButton />
-              </Suspense>
+              <TimerExitGuard
+                companyId={data.company.id}
+                initials={initials(data.profile.name)}
+                session={data.currentSession}
+              />
             </span>
           </div>
         </header>
