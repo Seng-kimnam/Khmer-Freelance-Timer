@@ -109,6 +109,57 @@ export async function createProjectAction(_state: ActionState, formData: FormDat
   }
 }
 
+export async function updateProjectAction(_state: ActionState, formData: FormData): Promise<ActionState> {
+  try {
+    const creator = await requireProjectCreator(textValue(formData, 'companyId'))
+    const projectId = textValue(formData, 'projectId')
+    const name = textValue(formData, 'name')
+    const description = textValue(formData, 'description')
+    if (!projectId) throw new Error('Choose a project to update.')
+    if (name.length < 2 || name.length > 80) throw new Error('Project name must be between 2 and 80 characters.')
+    if (description.length > 300) throw new Error('Description must be 300 characters or fewer.')
+    const [updated] = await db.update(projects)
+      .set({ name, description })
+      .where(and(eq(projects.id, projectId), eq(projects.companyId, creator.companyId)))
+      .returning({ id: projects.id })
+    if (!updated) throw new Error('Project not found in this workspace.')
+    return success('Project updated.')
+  } catch (error) {
+    return fail(error)
+  }
+}
+
+export async function setProjectArchivedAction(_state: ActionState, formData: FormData): Promise<ActionState> {
+  try {
+    const creator = await requireProjectCreator(textValue(formData, 'companyId'))
+    const projectId = textValue(formData, 'projectId')
+    const archived = textValue(formData, 'archived') === 'true'
+    if (!projectId) throw new Error('Choose a project.')
+    const [project] = await db.select({ id: projects.id, status: projects.status })
+      .from(projects)
+      .where(and(eq(projects.id, projectId), eq(projects.companyId, creator.companyId)))
+      .limit(1)
+    if (!project) throw new Error('Project not found in this workspace.')
+    if (archived) {
+      const [activeSession] = await db.select({ id: workSessions.id })
+        .from(workSessions)
+        .where(and(
+          eq(workSessions.companyId, creator.companyId),
+          eq(workSessions.projectId, projectId),
+          inArray(workSessions.status, ['active', 'paused']),
+        ))
+        .limit(1)
+      if (activeSession) throw new Error('Stop active or paused timers for this project before archiving it.')
+    }
+    await db.update(projects)
+      .set({ status: archived ? 'archived' : 'active' })
+      .where(and(eq(projects.id, projectId), eq(projects.companyId, creator.companyId)))
+    return success(archived ? 'Project archived. Its tasks and time history are preserved.' : 'Project restored.')
+  } catch (error) {
+    return fail(error)
+  }
+}
+
 export async function createTaskAction(_state: ActionState, formData: FormData): Promise<ActionState> {
   try {
     const creator = await requireProjectCreator(textValue(formData, 'companyId'))
@@ -134,6 +185,94 @@ export async function createTaskAction(_state: ActionState, formData: FormData):
       dueDate: dueDate || null,
     })
     return success('Task created.')
+  } catch (error) {
+    return fail(error)
+  }
+}
+
+export async function updateTaskAction(_state: ActionState, formData: FormData): Promise<ActionState> {
+  try {
+    const creator = await requireProjectCreator(textValue(formData, 'companyId'))
+    const taskId = textValue(formData, 'taskId')
+    const projectId = textValue(formData, 'projectId')
+    const title = textValue(formData, 'title')
+    const assigneeId = textValue(formData, 'assigneeId')
+    const dueDate = textValue(formData, 'dueDate')
+    if (!taskId || !projectId || title.length < 2 || title.length > 140) {
+      throw new Error('Choose a project and enter a task name (2–140 characters).')
+    }
+    const parsedDueDate = Date.parse(`${dueDate}T00:00:00.000Z`)
+    if (dueDate && (!/^\d{4}-\d{2}-\d{2}$/.test(dueDate) || !Number.isFinite(parsedDueDate) || new Date(parsedDueDate).toISOString().slice(0, 10) !== dueDate)) {
+      throw new Error('Choose a valid due date.')
+    }
+    const [task] = await db.select({ id: tasks.id, projectId: tasks.projectId })
+      .from(tasks)
+      .where(and(eq(tasks.id, taskId), eq(tasks.companyId, creator.companyId)))
+      .limit(1)
+    if (!task) throw new Error('Task not found in this workspace.')
+    if (task.projectId !== projectId) {
+      const [session] = await db.select({ id: workSessions.id })
+        .from(workSessions)
+        .where(and(eq(workSessions.taskId, taskId), eq(workSessions.companyId, creator.companyId)))
+        .limit(1)
+      const [entry] = await db.select({ id: timeEntries.id })
+        .from(timeEntries)
+        .where(and(eq(timeEntries.taskId, taskId), eq(timeEntries.companyId, creator.companyId)))
+        .limit(1)
+      if (session || entry) throw new Error('A task with recorded time cannot be moved to another project.')
+    }
+    const [project] = await db.select({ id: projects.id })
+      .from(projects)
+      .where(and(eq(projects.id, projectId), eq(projects.companyId, creator.companyId), eq(projects.status, 'active')))
+      .limit(1)
+    if (!project) throw new Error('Choose an active project in this workspace.')
+    if (creator.role === 'freelancer' && assigneeId && assigneeId !== creator.userId) {
+      throw new Error('Freelancers can assign tasks only to themselves.')
+    }
+    if (creator.role === 'manager' && assigneeId) {
+      const [member] = await db.select({ clerkUserId: memberships.clerkUserId })
+        .from(memberships)
+        .where(and(eq(memberships.companyId, creator.companyId), eq(memberships.clerkUserId, assigneeId)))
+        .limit(1)
+      if (!member) throw new Error('Choose a current workspace member.')
+    }
+    await db.update(tasks)
+      .set({
+        title,
+        projectId,
+        assigneeId: creator.role === 'freelancer' ? creator.userId : assigneeId || null,
+        dueDate: dueDate || null,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(tasks.id, taskId), eq(tasks.companyId, creator.companyId)))
+    return success('Task updated.')
+  } catch (error) {
+    return fail(error)
+  }
+}
+
+export async function deleteTaskAction(_state: ActionState, formData: FormData): Promise<ActionState> {
+  try {
+    const creator = await requireProjectCreator(textValue(formData, 'companyId'))
+    const taskId = textValue(formData, 'taskId')
+    if (!taskId) throw new Error('Choose a task to delete.')
+    const deleted = await db.transaction(async (tx) => {
+      const [task] = await tx.select({ id: tasks.id })
+        .from(tasks)
+        .where(and(eq(tasks.id, taskId), eq(tasks.companyId, creator.companyId)))
+        .limit(1)
+      if (!task) return false
+      await tx.update(timeEntries)
+        .set({ taskId: null })
+        .where(and(eq(timeEntries.taskId, taskId), eq(timeEntries.companyId, creator.companyId)))
+      await tx.update(workSessions)
+        .set({ taskId: null })
+        .where(and(eq(workSessions.taskId, taskId), eq(workSessions.companyId, creator.companyId)))
+      await tx.delete(tasks).where(and(eq(tasks.id, taskId), eq(tasks.companyId, creator.companyId)))
+      return true
+    })
+    if (!deleted) throw new Error('Task not found in this workspace.')
+    return success('Task deleted. Recorded time is preserved.')
   } catch (error) {
     return fail(error)
   }

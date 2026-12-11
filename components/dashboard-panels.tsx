@@ -1,9 +1,10 @@
 'use client'
 
+import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import { ArrowRight, CalendarDays, Check, Clock3, FileText, ListChecks, Users, Zap } from 'lucide-react'
+import { ArrowLeft, ArrowRight, CalendarDays, Check, Clock3, FileText, ListChecks, Plus, Users, Zap } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { CreateProjectForm, CreateTaskForm, InviteForm, ManualTimeForm, ManualTimeSettings, ProjectSymbol, ReportForm, TaskStatusControl, TimerPanel } from '@/components/tracker-forms'
+import { CreateProjectDialog, CreateTaskDialog, DeleteTaskControl, EditProjectDialog, EditTaskDialog, InviteForm, ManualTimeForm, ManualTimeSettings, ProjectArchiveControl, ProjectSymbol, ReportForm, TaskStatusControl, TimerPanel } from '@/components/tracker-forms'
 import type { DashboardData } from '@/lib/tracker'
 
 export type DashboardView = 'overview' | 'projects' | 'tasks' | 'team' | 'my-time' | 'reports'
@@ -51,32 +52,70 @@ function EmptyState({ title, detail }: { title: string; detail: string }) {
   return <div className="empty-state"><div><strong>{title}</strong>{detail}</div></div>
 }
 
+const PAGE_SIZE = 8
+
+function Pagination({ page, pageCount, onPageChange }: { page: number; pageCount: number; onPageChange: (page: number) => void }) {
+  if (pageCount <= 1) return null
+  return (
+    <nav aria-label="List pages" className="list-pagination">
+      <span>Page {page + 1} of {pageCount}</span>
+      <div>
+        <Button aria-label="Previous page" disabled={page === 0} onClick={() => onPageChange(page - 1)} size="icon-sm" type="button" variant="outline"><ArrowLeft /></Button>
+        <Button aria-label="Next page" disabled={page >= pageCount - 1} onClick={() => onPageChange(page + 1)} size="icon-sm" type="button" variant="outline"><ArrowRight /></Button>
+      </div>
+    </nav>
+  )
+}
+
 function TaskList({ data, compact = false }: { data: DashboardData; compact?: boolean }) {
-  const tasks = compact ? data.tasks.slice(0, 5) : data.tasks
+  const [page, setPage] = useState(0)
+  const canManage = data.role === 'manager' || data.role === 'freelancer'
+  const pageCount = Math.max(1, Math.ceil(data.tasks.length / PAGE_SIZE))
+  useEffect(() => setPage((current) => Math.min(current, pageCount - 1)), [pageCount])
+  const tasks = compact
+    ? data.tasks.slice(0, 5)
+    : data.tasks.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)
+
   return (
     <section className="panel">
-      <div className="panel-head"><div><h3>{compact ? 'Tasks in motion' : 'All tasks'}</h3><p>Small steps, clearly owned</p></div><span className="status-badge">{data.tasks.length} total</span></div>
+      <div className="panel-head">
+        <div><h3>{compact ? 'Tasks in motion' : 'All tasks'}</h3><p>Small steps, clearly owned</p></div>
+        <div className="list-panel-actions">
+          <span className="status-badge">{data.tasks.length} total</span>
+          {!compact && canManage && <CreateTaskDialog data={data} />}
+        </div>
+      </div>
       {tasks.length ? <div className="task-list">
         {tasks.map((task) => (
           <div className="task-row" key={task.id}>
             <span className={`task-state ${task.status}`} aria-hidden="true" />
             <div className="task-row-main"><strong>{task.title}</strong><span>{task.projectName}{data.role === 'manager' && task.assigneeName ? ` · ${task.assigneeName}` : ''}{task.dueDate ? ` · Due ${task.dueDate}` : ''}</span></div>
-            <TaskStatusControl data={data} task={task} />
+            <div className="task-row-actions">
+              <TaskStatusControl data={data} task={task} />
+              {!compact && canManage && <><EditTaskDialog data={data} task={task} /><DeleteTaskControl data={data} task={task} /></>}
+            </div>
           </div>
         ))}
       </div> : <EmptyState title="No tasks here yet" detail="Create a task to give the work a clear next step." />}
+      {!compact && <Pagination page={page} pageCount={pageCount} onPageChange={setPage} />}
     </section>
   )
 }
 
 function ProjectCards({ data }: { data: DashboardData }) {
+  const [page, setPage] = useState(0)
+  const pageCount = Math.max(1, Math.ceil(data.projects.length / PAGE_SIZE))
+  const projects = data.projects.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)
+  const canManage = data.role === 'manager' || data.role === 'freelancer'
+  useEffect(() => setPage((current) => Math.min(current, pageCount - 1)), [pageCount])
+
   if (!data.projects.length) return <EmptyState title="Your project space is open" detail="When a project is created, it will show up here." />
   return <div className="projects-grid">
-    {data.projects.map((project) => {
+    {projects.map((project) => {
       const progress = project.taskCount ? Math.round((project.completedCount / project.taskCount) * 100) : 0
       return (
         <article className="project-card" key={project.id}>
-          <div className="project-card-top"><ProjectSymbol /><span className="status-badge active">{project.status}</span></div>
+          <div className="project-card-top"><ProjectSymbol /><div className="project-card-actions"><span className={`status-badge${project.status === 'active' ? ' active' : ''}`}>{project.status}</span>{canManage && <><EditProjectDialog data={data} project={project} /><ProjectArchiveControl data={data} project={project} /></>}</div></div>
           <h3>{project.name}</h3><p>{project.description || 'A shared space for the next part of the work.'}</p>
           <div className="project-progress-meta"><span>Task progress</span><span>{project.completedCount}/{project.taskCount}</span></div>
           <div className="project-progress-track" role="progressbar" aria-label={`${project.name} task progress`} aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}><div className="project-progress-fill" style={{ width: `${progress}%` }} /></div>
@@ -84,6 +123,7 @@ function ProjectCards({ data }: { data: DashboardData }) {
         </article>
       )
     })}
+    <div className="projects-pagination"><Pagination page={page} pageCount={pageCount} onPageChange={setPage} /></div>
   </div>
 }
 
@@ -130,13 +170,14 @@ function TimeHistory({ data }: { data: DashboardData }) {
 export function DashboardPanels({ data, view, onViewChange }: { data: DashboardData; view: DashboardView; onViewChange: (view: DashboardView) => void }) {
   if (view === 'projects') return <>
     <div className="section-intro"><div><h2>Projects that move work forward.</h2><p>{data.role === 'freelancer' ? 'A focused home for your independent work.' : 'Shared context for the work your team is doing.'}</p></div></div>
-    {(data.role === 'manager' || data.role === 'freelancer') && <div className="project-actions"><CreateProjectForm data={data} /><CreateTaskForm data={data} /></div>}
-    <div className="section-spacer"><ProjectCards data={data} /></div>
+    <section className="panel project-list-panel">
+      <div className="panel-head"><div><h3>Projects</h3><p>{data.projects.length} in this workspace</p></div>{(data.role === 'manager' || data.role === 'freelancer') && <CreateProjectDialog data={data} />}</div>
+      <ProjectCards data={data} />
+    </section>
   </>
 
   if (view === 'tasks') return <>
     <div className="section-intro"><div><h2>Make progress visible.</h2><p>Update task status as work moves along.</p></div></div>
-    {(data.role === 'manager' || data.role === 'freelancer') && <div className="project-actions"><CreateTaskForm data={data} /></div>}
     <div className="section-spacer"><TaskList data={data} /></div>
   </>
 

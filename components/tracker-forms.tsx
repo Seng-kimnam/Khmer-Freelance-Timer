@@ -1,16 +1,20 @@
 'use client'
 
-import { useActionState, useEffect, useOptimistic, useState } from 'react'
-import { Check, Clipboard, Pause, Play, Plus, Send, Square, TimerReset } from 'lucide-react'
+import { useActionState, useCallback, useEffect, useOptimistic, useRef, useState } from 'react'
+import { Archive, Check, Clipboard, Edit2, Pause, Play, Plus, Send, Square, TimerReset, Trash2 } from 'lucide-react'
 import {
   createInviteAction,
   createManualTimeEntryAction,
   createProjectAction,
   createTaskAction,
+  deleteTaskAction,
   setHourlyRateAction,
   setManualTimeAction,
+  setProjectArchivedAction,
   submitReportAction,
   timerAction,
+  updateProjectAction,
+  updateTaskAction,
   updateTaskStatusAction,
 } from '@/app/actions/tracker'
 import { initialActionState, type ActionState } from '@/lib/action-state'
@@ -209,50 +213,189 @@ export function TaskStatusControl({ data, task }: { data: DashboardData; task: T
   )
 }
 
-export function CreateProjectForm({ data }: { data: DashboardData }) {
-  const [state, action, pending] = useActionState(createProjectAction, initialActionState)
+type ProjectEditor = DashboardData['projects'][number]
+type TaskEditor = DashboardData['tasks'][number]
+
+function ActionDialog({
+  title,
+  trigger,
+  children,
+}: {
+  title: string
+  trigger: React.ReactNode
+  children: (close: () => void) => React.ReactNode
+}) {
+  const [open, setOpen] = useState(false)
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  const close = useCallback(() => setOpen(false), [])
+
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog) return
+    if (open && !dialog.open) dialog.showModal()
+    if (!open && dialog.open) dialog.close()
+  }, [open])
+
   return (
-    <form action={action} className="panel form-panel">
-      <h3>Start a project</h3>
+    <>
+      <span onClick={() => setOpen(true)}>{trigger}</span>
+      <dialog
+        className="form-dialog"
+        onCancel={close}
+        onClick={(event) => {
+          if (event.target === dialogRef.current) close()
+        }}
+        onClose={close}
+        ref={dialogRef}
+        aria-label={title}
+      >
+        <div className="form-dialog-head">
+          <h2>{title}</h2>
+          <Button aria-label="Close dialog" onClick={close} size="icon-sm" type="button" variant="ghost">×</Button>
+        </div>
+        {children(close)}
+      </dialog>
+    </>
+  )
+}
+
+export function CreateProjectDialog({ data }: { data: DashboardData }) {
+  return (
+    <ActionDialog
+      title="Add a project"
+      trigger={<Button type="button"><Plus data-icon="inline-start" />Add project</Button>}
+    >
+      {(close) => <ProjectForm data={data} onSuccess={close} />}
+    </ActionDialog>
+  )
+}
+
+function ProjectForm({ data, project, onSuccess }: { data: DashboardData; project?: ProjectEditor; onSuccess: () => void }) {
+  const serverAction = project ? updateProjectAction : createProjectAction
+  const [state, action, pending] = useActionState(serverAction, initialActionState)
+
+  useEffect(() => {
+    if (state.ok) onSuccess()
+  }, [onSuccess, state.ok])
+
+  return (
+    <form action={action} className="form-panel">
       <input type="hidden" name="companyId" value={data.company.id} />
-      <label className="sr-only" htmlFor="new-project-name">Project name</label>
-      <input className="form-control" id="new-project-name" name="name" placeholder="Project name" minLength={2} maxLength={80} required />
-      <label className="sr-only" htmlFor="new-project-description">Project description</label>
-      <textarea className="form-textarea" id="new-project-description" name="description" placeholder="What is this project about?" maxLength={300} />
-      <Button type="submit" disabled={pending}><Plus data-icon="inline-start" />{pending ? 'Adding…' : 'Add project'}</Button>
+      {project && <input type="hidden" name="projectId" value={project.id} />}
+      <label className="form-label" htmlFor={project ? `edit-project-name-${project.id}` : 'new-project-name'}>Project name</label>
+      <input className="form-control" id={project ? `edit-project-name-${project.id}` : 'new-project-name'} name="name" placeholder="Project name" minLength={2} maxLength={80} defaultValue={project?.name ?? ''} required />
+      <label className="form-label" htmlFor={project ? `edit-project-description-${project.id}` : 'new-project-description'}>Description</label>
+      <textarea className="form-textarea" id={project ? `edit-project-description-${project.id}` : 'new-project-description'} name="description" placeholder="What is this project about?" maxLength={300} defaultValue={project?.description ?? ''} />
+      <Button type="submit" disabled={pending}><Plus data-icon="inline-start" />{pending ? 'Saving…' : project ? 'Save changes' : 'Create project'}</Button>
       <ActionFeedback state={state} />
     </form>
   )
 }
 
-export function CreateTaskForm({ data }: { data: DashboardData }) {
-  const [state, action, pending] = useActionState(createTaskAction, initialActionState)
-  const activeProjects = data.projects.filter((project) => project.status === 'active')
+export function EditProjectDialog({ data, project }: { data: DashboardData; project: ProjectEditor }) {
   return (
-    <form action={action} className="panel form-panel">
-      <h3>Add a task</h3>
+    <ActionDialog
+      title="Edit project"
+      trigger={<Button aria-label={`Edit ${project.name}`} size="icon-sm" type="button" variant="outline"><Edit2 /></Button>}
+    >
+      {(close) => <ProjectForm data={data} onSuccess={close} project={project} />}
+    </ActionDialog>
+  )
+}
+
+export function ProjectArchiveControl({ data, project }: { data: DashboardData; project: ProjectEditor }) {
+  const archived = project.status === 'archived'
+  const [state, action, pending] = useActionState(setProjectArchivedAction, initialActionState)
+  return (
+    <form action={action}>
+      <input name="companyId" type="hidden" value={data.company.id} />
+      <input name="projectId" type="hidden" value={project.id} />
+      <input name="archived" type="hidden" value={archived ? 'false' : 'true'} />
+      <Button
+        aria-label={archived ? `Restore ${project.name}` : `Archive ${project.name}`}
+        disabled={pending}
+        size="icon-sm"
+        title={archived ? 'Restore project' : 'Archive project'}
+        type="submit"
+        variant="outline"
+      >
+        <Archive />
+      </Button>
+      <ActionFeedback state={state} />
+    </form>
+  )
+}
+
+export function CreateTaskDialog({ data }: { data: DashboardData }) {
+  const canCreate = data.projects.some((project) => project.status === 'active')
+  return (
+    <ActionDialog
+      title="Add a task"
+      trigger={<Button disabled={!canCreate} type="button"><Plus data-icon="inline-start" />Add task</Button>}
+    >
+      {(close) => <TaskForm data={data} onSuccess={close} />}
+    </ActionDialog>
+  )
+}
+
+function TaskForm({ data, task, onSuccess }: { data: DashboardData; task?: TaskEditor; onSuccess: () => void }) {
+  const serverAction = task ? updateTaskAction : createTaskAction
+  const [state, action, pending] = useActionState(serverAction, initialActionState)
+  const activeProjects = data.projects.filter((project) => project.status === 'active')
+
+  useEffect(() => {
+    if (state.ok) onSuccess()
+  }, [onSuccess, state.ok])
+
+  return (
+    <form action={action} className="form-panel">
       <input type="hidden" name="companyId" value={data.company.id} />
-      <label className="sr-only" htmlFor="new-task-title">Task name</label>
-      <input className="form-control" id="new-task-title" name="title" placeholder="Task name" minLength={2} maxLength={140} required />
-      <div className="form-row">
-        <label className="sr-only" htmlFor="new-task-project">Project</label>
-        <select className="form-select" id="new-task-project" name="projectId" required defaultValue="">
-          <option value="" disabled>Choose project</option>
-          {activeProjects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+      {task && <input type="hidden" name="taskId" value={task.id} />}
+      <label className="form-label" htmlFor={task ? `edit-task-title-${task.id}` : 'new-task-title'}>Task name</label>
+      <input className="form-control" id={task ? `edit-task-title-${task.id}` : 'new-task-title'} name="title" placeholder="Task name" minLength={2} maxLength={140} defaultValue={task?.title ?? ''} required />
+      <label className="form-label" htmlFor={task ? `edit-task-project-${task.id}` : 'new-task-project'}>Project</label>
+      <select className="form-select" id={task ? `edit-task-project-${task.id}` : 'new-task-project'} name="projectId" required defaultValue={task?.projectId ?? ''}>
+        <option value="" disabled>Choose project</option>
+        {task && !activeProjects.some((project) => project.id === task.projectId) && <option disabled value={task.projectId}>{task.projectName} (archived — choose an active project)</option>}
+        {activeProjects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+      </select>
+      {data.role === 'manager' && <>
+        <label className="form-label" htmlFor={task ? `edit-task-assignee-${task.id}` : 'new-task-assignee'}>Assignee</label>
+        <select className="form-select" id={task ? `edit-task-assignee-${task.id}` : 'new-task-assignee'} name="assigneeId" defaultValue={task?.assigneeId ?? ''}>
+          <option value="">Unassigned</option>
+          {data.team.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}
         </select>
-        {data.role === 'manager' && <>
-          <label className="sr-only" htmlFor="new-task-assignee">Assignee</label>
-          <select className="form-select" id="new-task-assignee" name="assigneeId" defaultValue="">
-            <option value="">Unassigned</option>
-            {data.team.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}
-          </select>
-        </>}
-      </div>
-      <div>
-        <label className="form-label" htmlFor="new-task-due">Due date</label>
-        <input className="form-control" id="new-task-due" name="dueDate" type="date" />
-      </div>
-      <Button type="submit" disabled={pending || !activeProjects.length}><Plus data-icon="inline-start" />{pending ? 'Creating…' : 'Create task'}</Button>
+      </>}
+      <label className="form-label" htmlFor={task ? `edit-task-due-${task.id}` : 'new-task-due'}>Due date</label>
+      <input className="form-control" id={task ? `edit-task-due-${task.id}` : 'new-task-due'} name="dueDate" type="date" defaultValue={task?.dueDate ?? ''} />
+      <Button type="submit" disabled={pending || !activeProjects.length}><Plus data-icon="inline-start" />{pending ? 'Saving…' : task ? 'Save changes' : 'Create task'}</Button>
+      <ActionFeedback state={state} />
+    </form>
+  )
+}
+
+export function EditTaskDialog({ data, task }: { data: DashboardData; task: TaskEditor }) {
+  return (
+    <ActionDialog
+      title="Edit task"
+      trigger={<Button aria-label={`Edit ${task.title}`} size="icon-sm" type="button" variant="outline"><Edit2 /></Button>}
+    >
+      {(close) => <TaskForm data={data} onSuccess={close} task={task} />}
+    </ActionDialog>
+  )
+}
+
+export function DeleteTaskControl({ data, task }: { data: DashboardData; task: TaskEditor }) {
+  const [state, action, pending] = useActionState(deleteTaskAction, initialActionState)
+  return (
+    <form action={action} onSubmit={(event) => {
+      if (!window.confirm(`Delete "${task.title}"? Recorded time will be kept.`)) event.preventDefault()
+    }}>
+      <input name="companyId" type="hidden" value={data.company.id} />
+      <input name="taskId" type="hidden" value={task.id} />
+      <Button aria-label={`Delete ${task.title}`} disabled={pending} size="icon-sm" title="Delete task" type="submit" variant="outline">
+        <Trash2 />
+      </Button>
       <ActionFeedback state={state} />
     </form>
   )
