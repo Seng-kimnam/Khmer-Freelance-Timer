@@ -7,7 +7,6 @@ import {
   memberships,
   projectMembers,
   projects,
-  tasks,
   timeEntries,
   workReports,
   workSessions,
@@ -59,14 +58,13 @@ export type DashboardData = {
   company: { id: string; name: string; manualTimeEnabled: boolean }
   companies: Array<{ id: string; name: string; role: MemberRole }>
   role: MemberRole
-  metrics: { hoursToday: number; hoursWeek: number; allTimeSeconds: number; activeWorkers: number; openTasks: number }
+  metrics: { hoursToday: number; hoursWeek: number; allTimeSeconds: number; activeWorkers: number }
   weeklyHours: Array<{ label: string; hours: number; date: string }>
-  projects: Array<{ id: string; name: string; description: string; status: string; taskCount: number; completedCount: number; peopleCount: number }>
-  tasks: Array<{ id: string; title: string; projectId: string; projectName: string; status: string; assigneeId: string | null; assigneeName: string | null; dueDate: string | null }>
+  projects: Array<{ id: string; name: string; description: string; status: string; peopleCount: number }>
   team: Array<{ id: string; name: string; email: string; role: string; active: boolean }>
-  currentSession: null | { id: string; status: string; startedAt: string; segmentStartedAt: string | null; elapsedSeconds: number; projectId: string; projectName: string; taskId: string | null; taskName: string | null }
+  currentSession: null | { id: string; status: string; startedAt: string; segmentStartedAt: string | null; elapsedSeconds: number; projectId: string; projectName: string }
   reports: Array<{ id: string; name: string; date: string; summary: string }>
-  timeEntries: Array<{ id: string; name: string; projectName: string; startedAt: string; endedAt: string | null; source: string }>
+  timeEntries: Array<{ id: string; name: string; clerkUserId: string; projectId: string; projectName: string; startedAt: string; endedAt: string | null; source: string; removable: boolean }>
 }
 
 export async function getDashboardData(
@@ -102,30 +100,6 @@ export async function getDashboardData(
         .where(and(eq(projects.companyId, companyId), eq(projectMembers.clerkUserId, clerkUserId)))
         .orderBy(desc(projects.createdAt))
 
-  const projectIds = assignedProjectRows.map((project) => project.id)
-  const taskRows = projectIds.length
-    ? await db
-        .select({
-          id: tasks.id,
-          title: tasks.title,
-          projectId: tasks.projectId,
-          status: tasks.status,
-          assigneeId: tasks.assigneeId,
-          dueDate: tasks.dueDate,
-          projectName: projects.name,
-          assigneeName: appUsers.displayName,
-        })
-        .from(tasks)
-        .innerJoin(projects, eq(projects.id, tasks.projectId))
-        .leftJoin(appUsers, eq(appUsers.clerkUserId, tasks.assigneeId))
-        .where(and(eq(tasks.companyId, companyId), inArray(tasks.projectId, projectIds)))
-        .orderBy(asc(tasks.dueDate), desc(tasks.createdAt))
-    : []
-
-  const visibleTasks = role === 'manager'
-    ? taskRows
-    : taskRows.filter((task) => task.assigneeId === clerkUserId)
-
   const memberRows = await db
     .select({ id: memberships.clerkUserId, name: appUsers.displayName, email: appUsers.email, role: memberships.role })
     .from(memberships)
@@ -150,9 +124,12 @@ export async function getDashboardData(
       endedAt: timeEntries.endedAt,
       source: timeEntries.source,
       name: appUsers.displayName,
+      sessionStatus: workSessions.status,
+      projectId: projects.id,
       projectName: projects.name,
     })
     .from(timeEntries)
+    .innerJoin(workSessions, eq(workSessions.id, timeEntries.sessionId))
     .innerJoin(appUsers, eq(appUsers.clerkUserId, timeEntries.clerkUserId))
     .innerJoin(projects, eq(projects.id, timeEntries.projectId))
     .where(timeFilter)
@@ -200,12 +177,9 @@ export async function getDashboardData(
       startedAt: workSessions.startedAt,
       projectId: projects.id,
       projectName: projects.name,
-      taskId: tasks.id,
-      taskName: tasks.title,
     })
     .from(workSessions)
     .innerJoin(projects, eq(projects.id, workSessions.projectId))
-    .leftJoin(tasks, eq(tasks.id, workSessions.taskId))
     .where(and(
       eq(workSessions.companyId, companyId),
       inArray(workSessions.status, ['active', 'paused']),
@@ -213,16 +187,10 @@ export async function getDashboardData(
     ))
     .orderBy(desc(workSessions.startedAt))
 
-  const projectSummaries = assignedProjectRows.map((project) => {
-    const projectTasks = taskRows.filter((task) => task.projectId === project.id)
-    const peopleCount = memberRows.length
-    return {
-      ...project,
-      taskCount: projectTasks.length,
-      completedCount: projectTasks.filter((task) => task.status === 'completed').length,
-      peopleCount,
-    }
-  })
+  const projectSummaries = assignedProjectRows.map((project) => ({
+    ...project,
+    peopleCount: memberRows.length,
+  }))
 
   const reportRows = await db
     .select({ id: workReports.id, date: workReports.reportDate, summary: workReports.summary, name: appUsers.displayName })
@@ -255,16 +223,9 @@ export async function getDashboardData(
       hoursWeek,
       allTimeSeconds: Number(allTimeEntryTotals?.seconds ?? 0),
       activeWorkers,
-      openTasks: visibleTasks.filter((task) => task.status !== 'completed').length,
     },
     weeklyHours,
     projects: projectSummaries,
-    tasks: visibleTasks.map((task) => ({
-      ...task,
-      dueDate: task.dueDate ?? null,
-      assigneeId: task.assigneeId ?? null,
-      assigneeName: task.assigneeName ?? null,
-    })),
     team: memberRows.map((member) => ({
       ...member,
       active: sessions.some((session) => session.status === 'active' && session.clerkUserId === member.id),
@@ -277,17 +238,18 @@ export async function getDashboardData(
       elapsedSeconds,
       projectId: current.projectId,
       projectName: current.projectName,
-      taskId: current.taskId ?? null,
-      taskName: current.taskName ?? null,
     } : null,
     reports: reportRows.map((report) => ({ id: report.id, name: report.name, date: String(report.date), summary: report.summary })),
     timeEntries: entryRows.slice(0, 8).map((entry) => ({
       id: entry.id,
       name: entry.name,
+      clerkUserId: entry.clerkUserId,
+      projectId: entry.projectId,
       projectName: entry.projectName,
       startedAt: entry.startedAt.toISOString(),
       endedAt: entry.endedAt?.toISOString() ?? null,
       source: entry.source,
+      removable: Boolean(entry.endedAt && entry.sessionStatus === 'stopped'),
     })),
   }
 }

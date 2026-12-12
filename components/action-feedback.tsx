@@ -32,14 +32,7 @@ export function ActionFeedback({ state }: { state: ActionState }) {
 
   if (!state.message) return null;
 
-  return (
-    <p
-      aria-hidden="true"
-      className={state.ok ? "form-message success" : "form-message error"}
-    >
-      {state.message}
-    </p>
-  );
+  return null;
 }
 
 export function useActionToast() {

@@ -126,7 +126,7 @@ export function AuthLanding() {
           <span className="feature-index">01</span>
           <h2>Every hour, accounted for</h2>
           <p>
-            Log time against client projects and tasks, so you can see where
+            Log time against client projects, so you can see where
             your workday goes.
           </p>
         </article>

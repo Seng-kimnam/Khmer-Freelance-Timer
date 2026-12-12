@@ -12,5 +12,6 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   if (!profile) return <CompanySetup name="there" />
   const data = await getDashboardData(userId, profile, companyId)
   if (!data) return <CompanySetup name={profile.displayName} />
-  return <Dashboard data={data} />
+  const today = new Date().toISOString().slice(0, 10)
+  return <Dashboard data={data} today={today} />
 }

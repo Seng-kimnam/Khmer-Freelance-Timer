@@ -5,13 +5,13 @@ import type { ReactNode } from "react";
 import {
   ArrowLeft,
   ArrowRight,
+  BriefcaseBusiness,
   CalendarDays,
   Check,
   Clock3,
   DollarSign,
   Download,
   FileText,
-  ListChecks,
   Plus,
   Users,
   Zap,
@@ -20,28 +20,17 @@ import * as XLSX from "xlsx";
 import { Button } from "@/components/ui/button";
 import {
   CreateProjectDialog,
-  CreateTaskDialog,
-  DeleteTaskControl,
   EditProjectDialog,
-  EditTaskDialog,
   InviteForm,
   ManualTimeForm,
   ManualTimeSettings,
   ProjectArchiveControl,
   ProjectSymbol,
-  ReportForm,
-  TaskStatusControl,
   TimerPanel,
 } from "@/components/tracker-forms";
 import type { DashboardData } from "@/lib/tracker";
 
-export type DashboardView =
-  | "overview"
-  | "projects"
-  | "tasks"
-  | "team"
-  | "my-time"
-  | "reports";
+export type DashboardView = "overview" | "projects" | "team" | "project-time";
 
 function MetricCard({
   icon,
@@ -139,21 +128,17 @@ function Metrics({ data }: { data: DashboardData }) {
         }
       />
       <MetricCard
-        icon={<ListChecks size={15} />}
-        label="Open tasks"
-        value={`${data.metrics.openTasks}`}
-        foot={
-          data.role === "manager"
-            ? "Across active projects"
-            : "Assigned or available to you"
-        }
+        icon={<BriefcaseBusiness size={15} />}
+        label="Active projects"
+        value={`${data.projects.filter((project) => project.status === "active").length}`}
+        foot="Ready for focused work"
       />
       <EarningsMetric data={data} />
     </div>
   );
 }
 
-function WeeklyChart({ data }: { data: DashboardData }) {
+function WeeklyChart({ data, today }: { data: DashboardData; today: string }) {
   const maxHours = Math.max(2, ...data.weeklyHours.map((day) => day.hours));
   return (
     <section className="panel">
@@ -173,7 +158,7 @@ function WeeklyChart({ data }: { data: DashboardData }) {
           <div className="chart-column" key={day.date}>
             <div className="chart-bar-track">
               <div
-                className={`chart-bar${day.date === new Date().toISOString().slice(0, 10) ? " today" : ""}`}
+                className={`chart-bar${day.date === today ? " today" : ""}`}
                 style={{
                   height: `${Math.max(day.hours ? 5 : 2, (day.hours / maxHours) * 100)}%`,
                 }}
@@ -275,93 +260,13 @@ function Pagination({
   );
 }
 
-function TaskList({
+function ProjectCards({
   data,
-  compact = false,
+  onProjectSelect,
 }: {
   data: DashboardData;
-  compact?: boolean;
+  onProjectSelect: (projectId: string) => void;
 }) {
-  const [page, setPage] = useState(0);
-  const canManage = data.role === "manager" || data.role === "freelancer";
-  const pageCount = Math.max(1, Math.ceil(data.tasks.length / PAGE_SIZE));
-  useEffect(
-    () => setPage((current) => Math.min(current, pageCount - 1)),
-    [pageCount],
-  );
-  const tasks = compact
-    ? data.tasks.slice(0, 5)
-    : data.tasks.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
-
-  return (
-    <section className="panel">
-      <div className="panel-head">
-        <div>
-          <h3>{compact ? "Tasks in motion" : "All tasks"}</h3>
-          <p>Small steps, clearly owned</p>
-        </div>
-        <div className="list-panel-actions">
-          <span className="status-badge">{data.tasks.length} total</span>
-          {!compact && (
-            <ExcelExportButton
-              fileName="tasks.xlsx"
-              sheetName="Tasks"
-              rows={data.tasks.map((task) => ({
-                Task: task.title,
-                Project: task.projectName,
-                Status: task.status,
-                Assignee: task.assigneeName,
-                "Due date": task.dueDate,
-              }))}
-            />
-          )}
-          {!compact && canManage && <CreateTaskDialog data={data} />}
-        </div>
-      </div>
-      {tasks.length ? (
-        <div className="task-list">
-          {tasks.map((task) => (
-            <div className="task-row" key={task.id}>
-              <span
-                className={`task-state ${task.status}`}
-                aria-hidden="true"
-              />
-              <div className="task-row-main">
-                <strong>{task.title}</strong>
-                <span>
-                  {task.projectName}
-                  {data.role === "manager" && task.assigneeName
-                    ? ` · ${task.assigneeName}`
-                    : ""}
-                  {task.dueDate ? ` · Due ${task.dueDate}` : ""}
-                </span>
-              </div>
-              <div className="task-row-actions">
-                <TaskStatusControl data={data} task={task} />
-                {!compact && canManage && (
-                  <>
-                    <EditTaskDialog data={data} task={task} />
-                    <DeleteTaskControl data={data} task={task} />
-                  </>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <EmptyState
-          title="No tasks here yet"
-          detail="Create a task to give the work a clear next step."
-        />
-      )}
-      {!compact && (
-        <Pagination page={page} pageCount={pageCount} onPageChange={setPage} />
-      )}
-    </section>
-  );
-}
-
-function ProjectCards({ data }: { data: DashboardData }) {
   const [page, setPage] = useState(0);
   const pageCount = Math.max(1, Math.ceil(data.projects.length / PAGE_SIZE));
   const projects = data.projects.slice(
@@ -384,12 +289,15 @@ function ProjectCards({ data }: { data: DashboardData }) {
   return (
     <div className="projects-grid">
       {projects.map((project) => {
-        const progress = project.taskCount
-          ? Math.round((project.completedCount / project.taskCount) * 100)
-          : 0;
         return (
-          <article className="project-card" key={project.id}>
-            <div className="project-card-top">
+          <article className="project-card " key={project.id}>
+            <button
+              aria-label={`Open ${project.name} time tracking`}
+              className="project-card-link"
+              onClick={() => onProjectSelect(project.id)}
+              type="button"
+            />
+            <div className="project-card-top ">
               <ProjectSymbol />
               <div className="project-card-actions">
                 <span
@@ -410,30 +318,7 @@ function ProjectCards({ data }: { data: DashboardData }) {
               {project.description ||
                 "A shared space for the next part of the work."}
             </p>
-            <div className="project-progress-meta">
-              <span>Task progress</span>
-              <span>
-                {project.completedCount}/{project.taskCount}
-              </span>
-            </div>
-            <div
-              className="project-progress-track"
-              role="progressbar"
-              aria-label={`${project.name} task progress`}
-              aria-valuenow={progress}
-              aria-valuemin={0}
-              aria-valuemax={100}
-            >
-              <div
-                className="project-progress-fill"
-                style={{ width: `${progress}%` }}
-              />
-            </div>
             <div className="project-meta">
-              <span>
-                <ListChecks size={13} />
-                {project.taskCount} tasks
-              </span>
               <span>
                 <Users size={13} />
                 {project.peopleCount} people
@@ -517,9 +402,9 @@ function ReportsList({ data }: { data: DashboardData }) {
               <div className="report-row-head">
                 <strong>{report.name}</strong>
                 <time dateTime={report.date}>
-                  {new Date(`${report.date}T00:00:00`).toLocaleDateString(
+                  {new Date(`${report.date}T00:00:00.000Z`).toLocaleDateString(
                     "en-US",
-                    { month: "short", day: "numeric" },
+                    { month: "short", day: "numeric", timeZone: "UTC" },
                   )}
                 </time>
               </div>
@@ -537,8 +422,24 @@ function ReportsList({ data }: { data: DashboardData }) {
   );
 }
 
-function TimeHistory({ data }: { data: DashboardData }) {
-  const now = Date.now();
+function TimeHistory({
+  data,
+  projectId,
+}: {
+  data: DashboardData;
+  projectId?: string;
+}) {
+  const [now, setNow] = useState<number | null>(null);
+  const [mounted, setMounted] = useState(false);
+  const entries = projectId
+    ? data.timeEntries.filter((entry) => entry.projectId === projectId)
+    : data.timeEntries;
+
+  useEffect(() => {
+    setNow(Date.now());
+    setMounted(true);
+  }, []);
+
   return (
     <section className="panel">
       <div className="panel-head">
@@ -552,15 +453,23 @@ function TimeHistory({ data }: { data: DashboardData }) {
         </div>
         <Clock3 size={16} color="var(--accent)" />
       </div>
-      {data.timeEntries.length ? (
+      {entries.length ? (
         <div className="report-list">
-          {data.timeEntries.map((entry) => {
-            const duration = Math.max(
-              0,
-              (entry.endedAt ? new Date(entry.endedAt).getTime() : now) -
-                new Date(entry.startedAt).getTime(),
-            );
-            const hours = (duration / 3_600_000).toFixed(1);
+          {entries.map((entry) => {
+            const endTime = entry.endedAt
+              ? new Date(entry.endedAt).getTime()
+              : now;
+            const duration =
+              endTime === null
+                ? null
+                : Math.max(0, endTime - new Date(entry.startedAt).getTime());
+            const dateOptions = {
+              weekday: "short" as const,
+              hour: "numeric" as const,
+              minute: "2-digit" as const,
+            };
+            const startedAt = new Date(entry.startedAt);
+            const endedAt = entry.endedAt ? new Date(entry.endedAt) : null;
             return (
               <article className="report-row" key={entry.id}>
                 <div className="report-row-head">
@@ -568,16 +477,29 @@ function TimeHistory({ data }: { data: DashboardData }) {
                     {entry.name} · {entry.projectName}
                     {entry.source === "manual" ? " · manual" : ""}
                   </strong>
-                  <span>{hours} hrs</span>
+                  <span>
+                    {duration === null
+                      ? "—"
+                      : (duration / 3_600_000).toFixed(1)}{" "}
+                    hrs
+                  </span>
                 </div>
                 <p>
-                  {new Date(entry.startedAt).toLocaleString("en-US", {
-                    weekday: "short",
-                    hour: "numeric",
-                    minute: "2-digit",
-                  })}
-                  {entry.endedAt
-                    ? ` — ${new Date(entry.endedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`
+                  {startedAt.toLocaleString(
+                    "en-US",
+                    mounted ? dateOptions : { ...dateOptions, timeZone: "UTC" },
+                  )}
+                  {endedAt
+                    ? ` — ${endedAt.toLocaleTimeString(
+                        "en-US",
+                        mounted
+                          ? { hour: "numeric", minute: "2-digit" }
+                          : {
+                              hour: "numeric",
+                              minute: "2-digit",
+                              timeZone: "UTC",
+                            },
+                      )}`
                     : " — In progress"}
                 </p>
               </article>
@@ -587,7 +509,11 @@ function TimeHistory({ data }: { data: DashboardData }) {
       ) : (
         <EmptyState
           title="No time recorded yet"
-          detail="Start your timer when you begin work on a project."
+          detail={
+            projectId
+              ? "Tracked time for this project will appear here."
+              : "Start your timer when you begin work on a project."
+          }
         />
       )}
     </section>
@@ -596,12 +522,18 @@ function TimeHistory({ data }: { data: DashboardData }) {
 
 export function DashboardPanels({
   data,
+  today,
   view,
   onViewChange,
+  selectedProject,
+  onProjectSelect,
 }: {
   data: DashboardData;
+  today: string;
   view: DashboardView;
   onViewChange: (view: DashboardView) => void;
+  selectedProject: DashboardData["projects"][number] | null;
+  onProjectSelect: (projectId: string) => void;
 }) {
   if (view === "projects")
     return (
@@ -630,8 +562,6 @@ export function DashboardPanels({
                   Project: project.name,
                   Description: project.description,
                   Status: project.status,
-                  Tasks: project.taskCount,
-                  "Completed tasks": project.completedCount,
                   People: project.peopleCount,
                 }))}
               />
@@ -640,22 +570,58 @@ export function DashboardPanels({
               )}
             </div>
           </div>
-          <ProjectCards data={data} />
+          <ProjectCards data={data} onProjectSelect={onProjectSelect} />
         </section>
       </>
     );
 
-  if (view === "tasks")
+  if (view === "project-time")
     return (
       <>
         <div className="section-intro">
           <div>
-            <h2>Make progress visible.</h2>
-            <p>Update task status as work moves along.</p>
+            <h2>{selectedProject?.name ?? "Time tracking"}</h2>
+            <p>
+              {selectedProject
+                ? selectedProject.description ||
+                  "Track your work directly against this project."
+                : "Select a project to start tracking time."}
+            </p>
           </div>
+          {selectedProject && (
+            <Button
+              onClick={() => onViewChange("projects")}
+              size="sm"
+              type="button"
+              variant="outline"
+            >
+              <ArrowLeft data-icon="inline-start" />
+              All projects
+            </Button>
+          )}
         </div>
-        <div className="section-spacer">
-          <TaskList data={data} />
+        <div className="content-grid">
+          <div className="content-stack">
+            {!selectedProject || selectedProject.status === "active" ? (
+              <>
+                <TimerPanel data={data} projectId={selectedProject?.id} />
+                {data.company.manualTimeEnabled && (
+                  <ManualTimeForm
+                    data={data}
+                    projectId={selectedProject?.id}
+                  />
+                )}
+              </>
+            ) : (
+              <section className="panel">
+                <EmptyState
+                  title="This project is archived"
+                  detail="Restore it to track more time against it."
+                />
+              </section>
+            )}
+          </div>
+          <TimeHistory data={data} projectId={selectedProject?.id} />
         </div>
       </>
     );
@@ -676,43 +642,6 @@ export function DashboardPanels({
             <ManualTimeSettings data={data} />
             <ReportsList data={data} />
           </div>
-        </div>
-      </>
-    );
-
-  if (view === "my-time")
-    return (
-      <>
-        <div className="section-intro">
-          <div>
-            <h2>Make time for focused work.</h2>
-            <p>
-              Your timer is linked to a project and saved in durable intervals.
-            </p>
-          </div>
-        </div>
-        <div className="content-grid">
-          <div className="content-stack">
-            <TimerPanel data={data} />
-            {data.company.manualTimeEnabled && <ManualTimeForm data={data} />}
-          </div>
-          <TimeHistory data={data} />
-        </div>
-      </>
-    );
-
-  if (view === "reports")
-    return (
-      <>
-        <div className="section-intro">
-          <div>
-            <h2>Close the loop on your day.</h2>
-            <p>Share what moved forward and what the team should know.</p>
-          </div>
-        </div>
-        <div className="content-grid">
-          <ReportForm data={data} />
-          <ReportsList data={data} />
         </div>
       </>
     );
@@ -740,8 +669,7 @@ export function DashboardPanels({
       <Metrics data={data} />
       <div className="content-grid">
         <div className="content-stack">
-          <WeeklyChart data={data} />
-          <TaskList data={data} compact />
+          <WeeklyChart data={data} today={today} />
           {data.role !== "employee" && <ReportsList data={data} />}
         </div>
         <div className="content-stack">

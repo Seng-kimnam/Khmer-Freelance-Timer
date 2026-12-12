@@ -1,14 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  Activity,
   BriefcaseBusiness,
   CalendarDays,
-  FileText,
+  Clock3,
   LayoutDashboard,
-  ListChecks,
   Settings2,
   ShieldCheck,
   Users,
@@ -25,15 +24,14 @@ const navigation: Array<{
   id: DashboardView;
   label: string;
   icon: typeof LayoutDashboard;
+  href?: string;
   managerOnly?: boolean;
   employeeOnly?: boolean;
 }> = [
-  { id: "overview", label: "Overview", icon: LayoutDashboard },
-  { id: "projects", label: "Projects", icon: BriefcaseBusiness },
-  { id: "tasks", label: "Tasks", icon: ListChecks },
+  { id: "overview", label: "Overview", icon: LayoutDashboard, href: "/dashboard" },
+  { id: "projects", label: "Projects", icon: BriefcaseBusiness, href: "/project" },
+  // { id: "project-time", label: "Time tracking", icon: Clock3, href: "/timer" },
   { id: "team", label: "Team", icon: Users, managerOnly: true },
-  { id: "my-time", label: "My time", icon: Activity },
-  { id: "reports", label: "Reports", icon: FileText },
 ];
 
 const viewContent: Record<
@@ -48,10 +46,11 @@ const viewContent: Record<
     title: "Projects",
     description: "Shared focus for the work ahead.",
   },
-  tasks: { title: "Tasks", description: "Clear owners, visible progress." },
   team: { title: "Team", description: "People and progress, together." },
-  "my-time": { title: "My time", description: "Track your work with context." },
-  reports: { title: "Reports", description: "The story behind the hours." },
+  "project-time": {
+    title: "Project time",
+    description: "Track work against a project.",
+  },
 };
 
 function initials(name: string) {
@@ -63,10 +62,55 @@ function initials(name: string) {
     .toUpperCase();
 }
 
-export function Dashboard({ data }: { data: DashboardData }) {
-  const [view, setView] = useState<DashboardView>("overview");
+function formatLocalDate(date: Date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+export function Dashboard({
+  data,
+  today,
+  route = "dashboard",
+  selectedProjectId,
+}: {
+  data: DashboardData;
+  today: string;
+  route?: "dashboard" | "projects" | "timer";
+  selectedProjectId?: string;
+}) {
+  const [dashboardView, setDashboardView] =
+    useState<DashboardView>("overview");
+  const view =
+    route === "projects"
+      ? "projects"
+      : route === "timer"
+        ? "project-time"
+        : dashboardView;
   const [online, setOnline] = useState(true);
+  const [dateLabel, setDateLabel] = useState(() =>
+    new Intl.DateTimeFormat("en-US", {
+      weekday: "long",
+      month: "long",
+      day: "numeric",
+      timeZone: "UTC",
+    }).format(new Date(`${today}T00:00:00.000Z`)),
+  );
+  const [dateTime, setDateTime] = useState(today);
   const router = useRouter();
+
+  useEffect(() => {
+    const now = new Date();
+    setDateLabel(
+      new Intl.DateTimeFormat("en-US", {
+        weekday: "long",
+        month: "long",
+        day: "numeric",
+      }).format(now),
+    );
+    setDateTime(formatLocalDate(now));
+  }, []);
 
   useEffect(() => {
     const updateConnection = () => setOnline(window.navigator.onLine);
@@ -105,15 +149,31 @@ export function Dashboard({ data }: { data: DashboardData }) {
       : data.role === "freelancer"
         ? "Freelancer"
         : "Employee";
-  const title = viewContent[view];
-  const dateLabel = new Intl.DateTimeFormat("en-US", {
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-  }).format(new Date());
-
+  const selectedProject =
+    data.projects.find((project) => project.id === selectedProjectId) ?? null;
+  const title =
+    view === "project-time" && selectedProject
+      ? { title: selectedProject.name, description: "Track time for this project." }
+      : viewContent[view];
   function changeCompany(companyId: string) {
-    router.push(`/dashboard?companyId=${encodeURIComponent(companyId)}`);
+    const path = route === "projects" ? "/project" : route === "timer" ? "/timer" : "/dashboard";
+    router.push(`${path}?companyId=${encodeURIComponent(companyId)}`);
+  }
+  function openProjectTime(projectId: string) {
+    router.push(
+      `/timer?companyId=${encodeURIComponent(data.company.id)}&projectId=${encodeURIComponent(projectId)}`,
+    );
+  }
+  function changeView(nextView: DashboardView) {
+    if (nextView === "projects") {
+      router.push(`/project?companyId=${encodeURIComponent(data.company.id)}`);
+      return;
+    }
+    if (nextView === "project-time") {
+      router.push(`/timer?companyId=${encodeURIComponent(data.company.id)}`);
+      return;
+    }
+    setDashboardView(nextView);
   }
 
   return (
@@ -158,12 +218,25 @@ export function Dashboard({ data }: { data: DashboardData }) {
         <nav className="sidebar-nav" aria-label="Dashboard navigation">
           {navigationItems.map((item) => {
             const Icon = item.icon;
+            const active = view === item.id;
+            if (item.href) {
+              return (
+                <Link
+                  key={item.id}
+                  href={`${item.href}?companyId=${encodeURIComponent(data.company.id)}`}
+                  aria-current={active ? "page" : undefined}
+                >
+                  <Icon size={16} strokeWidth={1.8} />
+                  {item.label}
+                </Link>
+              );
+            }
             return (
               <button
                 key={item.id}
                 type="button"
-                aria-current={view === item.id ? "page" : undefined}
-                onClick={() => setView(item.id)}
+                aria-current={active ? "page" : undefined}
+                onClick={() => changeView(item.id)}
               >
                 <Icon size={16} strokeWidth={1.8} />
                 {item.label}
@@ -209,9 +282,7 @@ export function Dashboard({ data }: { data: DashboardData }) {
           </a>
           <div className="topbar-date">
             <CalendarDays size={16} />
-            <time dateTime={new Date().toISOString().slice(0, 10)}>
-              {dateLabel}
-            </time>
+            <time dateTime={dateTime}>{dateLabel}</time>
             <span className="mobile-user">
               <TimerExitGuard
                 companyId={data.company.id}
@@ -229,7 +300,14 @@ export function Dashboard({ data }: { data: DashboardData }) {
           </div>
         )}
         <div className="dashboard-content" key={`${data.company.id}-${view}`}>
-          <DashboardPanels data={data} view={view} onViewChange={setView} />
+          <DashboardPanels
+            data={data}
+            today={today}
+            view={view}
+            onViewChange={changeView}
+            selectedProject={selectedProject}
+            onProjectSelect={openProjectTime}
+          />
         </div>
       </main>
     </div>

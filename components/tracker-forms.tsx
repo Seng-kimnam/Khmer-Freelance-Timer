@@ -19,22 +19,17 @@ import {
   Send,
   Square,
   TimerReset,
-  Trash2,
 } from "lucide-react";
 import {
   createInviteAction,
   createManualTimeEntryAction,
   createProjectAction,
-  createTaskAction,
-  deleteTaskAction,
   setHourlyRateAction,
   setManualTimeAction,
   setProjectArchivedAction,
   submitReportAction,
   timerAction,
   updateProjectAction,
-  updateTaskAction,
-  updateTaskStatusAction,
 } from "@/app/actions/tracker";
 import { initialActionState, type ActionState } from "@/lib/action-state";
 import { ActionFeedback, useActionToast } from "@/components/action-feedback";
@@ -42,7 +37,6 @@ import { Button } from "@/components/ui/button";
 import type { DashboardData } from "@/lib/tracker";
 
 type ProjectOption = DashboardData["projects"][number];
-type TaskOption = DashboardData["tasks"][number];
 type TeamOption = DashboardData["team"][number];
 
 function formatTimer(totalSeconds: number) {
@@ -66,7 +60,13 @@ function formatUsd(amount: number) {
   }).format(amount);
 }
 
-export function TimerPanel({ data }: { data: DashboardData }) {
+export function TimerPanel({
+  data,
+  projectId,
+}: {
+  data: DashboardData;
+  projectId?: string;
+}) {
   const [optimisticSession, setOptimisticSession] = useOptimistic(
     data.currentSession,
   );
@@ -156,9 +156,7 @@ export function TimerPanel({ data }: { data: DashboardData }) {
           {formatTimer(displayedSeconds)}
         </div>
         <p className="timer-project-name">
-          {session
-            ? `${session.projectName}${session.taskName ? ` · ${session.taskName}` : ""}`
-            : "Choose a project to begin"}
+          {session ? session.projectName : "Choose a project to begin"}
         </p>
         <div className="earnings-summary" aria-live="off">
           <span>Session earnings estimate</span>
@@ -199,34 +197,20 @@ export function TimerPanel({ data }: { data: DashboardData }) {
               id="timer-project"
               name="projectId"
               required
-              defaultValue=""
+              defaultValue={projectId ?? ""}
             >
               <option value="" disabled>
                 Select a project
               </option>
               {data.projects
-                .filter((project) => project.status === "active")
+                .filter(
+                  (project) =>
+                    project.status === "active" &&
+                    (!projectId || project.id === projectId),
+                )
                 .map((project) => (
                   <option key={project.id} value={project.id}>
                     {project.name}
-                  </option>
-                ))}
-            </select>
-            <label className="form-label" htmlFor="timer-task">
-              Task <span className="muted-optional">(optional)</span>
-            </label>
-            <select
-              className="form-select"
-              id="timer-task"
-              name="taskId"
-              defaultValue=""
-            >
-              <option value="">No task</option>
-              {data.tasks
-                .filter((task) => task.status !== "completed")
-                .map((task) => (
-                  <option key={task.id} value={task.id}>
-                    {task.title} — {task.projectName}
                   </option>
                 ))}
             </select>
@@ -313,7 +297,13 @@ export function TimerPanel({ data }: { data: DashboardData }) {
   );
 }
 
-export function ManualTimeForm({ data }: { data: DashboardData }) {
+export function ManualTimeForm({
+  data,
+  projectId,
+}: {
+  data: DashboardData;
+  projectId?: string;
+}) {
   const [state, action, pending] = useActionState(
     createManualTimeEntryAction,
     initialActionState,
@@ -321,7 +311,9 @@ export function ManualTimeForm({ data }: { data: DashboardData }) {
   const [startOffset, setStartOffset] = useState(0);
   const [endOffset, setEndOffset] = useState(0);
   const activeProjects = data.projects.filter(
-    (project) => project.status === "active",
+    (project) =>
+      project.status === "active" &&
+      (!projectId || project.id === projectId),
   );
   return (
     <form action={action} className="panel form-panel">
@@ -340,7 +332,7 @@ export function ManualTimeForm({ data }: { data: DashboardData }) {
         id="manual-project"
         name="projectId"
         required
-        defaultValue=""
+        defaultValue={projectId ?? ""}
       >
         <option value="" disabled>
           Select a project
@@ -350,24 +342,6 @@ export function ManualTimeForm({ data }: { data: DashboardData }) {
             {project.name}
           </option>
         ))}
-      </select>
-      <label className="form-label" htmlFor="manual-task">
-        Task <span className="muted-optional">(optional)</span>
-      </label>
-      <select
-        className="form-select"
-        id="manual-task"
-        name="taskId"
-        defaultValue=""
-      >
-        <option value="">No task</option>
-        {data.tasks
-          .filter((task) => task.status !== "completed")
-          .map((task) => (
-            <option key={task.id} value={task.id}>
-              {task.title} — {task.projectName}
-            </option>
-          ))}
       </select>
       <div className="form-row">
         <div className="form-field">
@@ -458,43 +432,7 @@ function Clock3Icon() {
   return <TimerReset size={16} />;
 }
 
-export function TaskStatusControl({
-  data,
-  task,
-}: {
-  data: DashboardData;
-  task: TaskOption;
-}) {
-  const [state, action, pending] = useActionState(
-    updateTaskStatusAction,
-    initialActionState,
-  );
-  return (
-    <form action={action} className="task-status-form">
-      <input type="hidden" name="companyId" value={data.company.id} />
-      <input type="hidden" name="taskId" value={task.id} />
-      <label className="sr-only" htmlFor={`task-status-${task.id}`}>
-        Update {task.title} status
-      </label>
-      <select
-        id={`task-status-${task.id}`}
-        className="form-select compact-select"
-        name="status"
-        defaultValue={task.status}
-        disabled={pending}
-        onChange={(event) => event.currentTarget.form?.requestSubmit()}
-      >
-        <option value="todo">To do</option>
-        <option value="in_progress">In progress</option>
-        <option value="completed">Completed</option>
-      </select>
-      <ActionFeedback state={state} />
-    </form>
-  );
-}
-
 type ProjectEditor = DashboardData["projects"][number];
-type TaskEditor = DashboardData["tasks"][number];
 
 function ActionDialog({
   title,
@@ -705,214 +643,6 @@ export function ProjectArchiveControl({
   );
 }
 
-export function CreateTaskDialog({ data }: { data: DashboardData }) {
-  const canCreate = data.projects.some(
-    (project) => project.status === "active",
-  );
-  return (
-    <ActionDialog
-      title="Add a task"
-      trigger={
-        <Button disabled={!canCreate} type="button">
-          <Plus data-icon="inline-start" />
-          Add task
-        </Button>
-      }
-    >
-      {(close) => <TaskForm data={data} onSuccess={close} />}
-    </ActionDialog>
-  );
-}
-
-function TaskForm({
-  data,
-  task,
-  onSuccess,
-}: {
-  data: DashboardData;
-  task?: TaskEditor;
-  onSuccess: () => void;
-}) {
-  const serverAction = task ? updateTaskAction : createTaskAction;
-  const [state, action, pending] = useActionState(
-    serverAction,
-    initialActionState,
-  );
-  const activeProjects = data.projects.filter(
-    (project) => project.status === "active",
-  );
-
-  useEffect(() => {
-    if (state.ok) onSuccess();
-  }, [onSuccess, state.ok]);
-
-  return (
-    <form action={action} className="form-panel">
-      <input type="hidden" name="companyId" value={data.company.id} />
-      {task && <input type="hidden" name="taskId" value={task.id} />}
-      <label
-        className="form-label"
-        htmlFor={task ? `edit-task-title-${task.id}` : "new-task-title"}
-      >
-        Task name
-      </label>
-      <input
-        className="form-control"
-        id={task ? `edit-task-title-${task.id}` : "new-task-title"}
-        name="title"
-        placeholder="Task name"
-        minLength={2}
-        maxLength={140}
-        defaultValue={task?.title ?? ""}
-        required
-      />
-      <label
-        className="form-label"
-        htmlFor={task ? `edit-task-project-${task.id}` : "new-task-project"}
-      >
-        Project
-      </label>
-      <select
-        className="form-select"
-        id={task ? `edit-task-project-${task.id}` : "new-task-project"}
-        name="projectId"
-        required
-        defaultValue={task?.projectId ?? ""}
-      >
-        <option value="" disabled>
-          Choose project
-        </option>
-        {task &&
-          !activeProjects.some((project) => project.id === task.projectId) && (
-            <option disabled value={task.projectId}>
-              {task.projectName} (archived — choose an active project)
-            </option>
-          )}
-        {activeProjects.map((project) => (
-          <option key={project.id} value={project.id}>
-            {project.name}
-          </option>
-        ))}
-      </select>
-      {data.role === "manager" && (
-        <>
-          <label
-            className="form-label"
-            htmlFor={
-              task ? `edit-task-assignee-${task.id}` : "new-task-assignee"
-            }
-          >
-            Assignee
-          </label>
-          <select
-            className="form-select"
-            id={task ? `edit-task-assignee-${task.id}` : "new-task-assignee"}
-            name="assigneeId"
-            defaultValue={task?.assigneeId ?? ""}
-          >
-            <option value="">Unassigned</option>
-            {data.team.map((member) => (
-              <option key={member.id} value={member.id}>
-                {member.name}
-              </option>
-            ))}
-          </select>
-        </>
-      )}
-      <label
-        className="form-label"
-        htmlFor={task ? `edit-task-due-${task.id}` : "new-task-due"}
-      >
-        Due date
-      </label>
-      <input
-        className="form-control"
-        id={task ? `edit-task-due-${task.id}` : "new-task-due"}
-        name="dueDate"
-        type="date"
-        defaultValue={task?.dueDate ?? ""}
-      />
-      <Button
-        className="dialog-submit"
-        type="submit"
-        disabled={pending || !activeProjects.length}
-      >
-        {task ? (
-          <Check data-icon="inline-start" />
-        ) : (
-          <Plus data-icon="inline-start" />
-        )}
-        {pending ? "Saving…" : task ? "Save changes" : "Create task"}
-      </Button>
-      <ActionFeedback state={state} />
-    </form>
-  );
-}
-
-export function EditTaskDialog({
-  data,
-  task,
-}: {
-  data: DashboardData;
-  task: TaskEditor;
-}) {
-  return (
-    <ActionDialog
-      title="Edit task"
-      trigger={
-        <Button
-          aria-label={`Edit ${task.title}`}
-          size="icon-sm"
-          type="button"
-          variant="outline"
-        >
-          <Edit2 />
-        </Button>
-      }
-    >
-      {(close) => <TaskForm data={data} onSuccess={close} task={task} />}
-    </ActionDialog>
-  );
-}
-
-export function DeleteTaskControl({
-  data,
-  task,
-}: {
-  data: DashboardData;
-  task: TaskEditor;
-}) {
-  const [state, action, pending] = useActionState(
-    deleteTaskAction,
-    initialActionState,
-  );
-  return (
-    <form
-      action={action}
-      onSubmit={(event) => {
-        if (
-          !window.confirm(`Delete "${task.title}"? Recorded time will be kept.`)
-        )
-          event.preventDefault();
-      }}
-    >
-      <input name="companyId" type="hidden" value={data.company.id} />
-      <input name="taskId" type="hidden" value={task.id} />
-      <Button
-        aria-label={`Delete ${task.title}`}
-        disabled={pending}
-        size="icon-sm"
-        title="Delete task"
-        type="submit"
-        variant="outline"
-      >
-        <Trash2 />
-      </Button>
-      <ActionFeedback state={state} />
-    </form>
-  );
-}
-
 export function InviteForm({ data }: { data: DashboardData }) {
   const [state, action, pending] = useActionState(
     createInviteAction,
@@ -977,7 +707,13 @@ export function InviteForm({ data }: { data: DashboardData }) {
   );
 }
 
-export function ReportForm({ data }: { data: DashboardData }) {
+export function ReportForm({
+  data,
+  today,
+}: {
+  data: DashboardData;
+  today: string;
+}) {
   const [state, action, pending] = useActionState(
     submitReportAction,
     initialActionState,
@@ -997,7 +733,7 @@ export function ReportForm({ data }: { data: DashboardData }) {
         id="report-date"
         type="date"
         name="reportDate"
-        defaultValue={new Date().toISOString().slice(0, 10)}
+        defaultValue={today}
       />
       <label className="sr-only" htmlFor="report-summary">
         What did you work on?
