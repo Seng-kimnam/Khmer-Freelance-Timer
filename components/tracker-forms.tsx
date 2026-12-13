@@ -4,6 +4,7 @@ import {
   useActionState,
   useCallback,
   useEffect,
+  useId,
   useOptimistic,
   useRef,
   useState,
@@ -18,12 +19,14 @@ import {
   Plus,
   Send,
   Square,
+  Trash2,
   TimerReset,
 } from "lucide-react";
 import {
   createInviteAction,
   createManualTimeEntryAction,
   createProjectAction,
+  removeTimeEntryAction,
   setHourlyRateAction,
   setManualTimeAction,
   setProjectArchivedAction,
@@ -58,6 +61,97 @@ function formatUsd(amount: number) {
     minimumFractionDigits: 4,
     maximumFractionDigits: 4,
   }).format(amount);
+}
+
+export function RemoveTimeEntryButton({
+  companyId,
+  entryId,
+  projectName,
+}: {
+  companyId: string;
+  entryId: string;
+  projectName: string;
+}) {
+  const [state, action, pending] = useActionState(
+    removeTimeEntryAction,
+    initialActionState,
+  );
+  const [open, setOpen] = useState(false);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const descriptionId = useId();
+  const close = useCallback(() => setOpen(false), []);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (open && !dialog.open) dialog.showModal();
+    if (!open && dialog.open) dialog.close();
+  }, [open]);
+
+  useEffect(() => {
+    if (state.ok) close();
+  }, [close, state.ok]);
+
+  return (
+    <>
+      <Button
+        aria-label={`Delete time entry for ${projectName}`}
+        className="delete-entry-trigger"
+        onClick={() => setOpen(true)}
+        size="icon-sm"
+        title="Delete time entry"
+        type="button"
+        variant="ghost"
+      >
+        <Trash2 />
+      </Button>
+      <dialog
+        aria-describedby={descriptionId}
+        aria-labelledby={titleId}
+        className="delete-confirm-dialog"
+        onCancel={close}
+        onClick={(event) => {
+          if (event.target === dialogRef.current) close();
+        }}
+        onClose={close}
+        ref={dialogRef}
+      >
+        <span className="delete-confirm-icon" aria-hidden="true">
+          <Trash2 size={20} />
+        </span>
+        <h2 id={titleId}>Delete time entry?</h2>
+        <p className="py-4" id={descriptionId}>
+          Remove the time entry for <strong>{projectName}</strong>? This cannot
+          be undone.
+        </p>
+        <form action={action} className="delete-confirm-form">
+          <input name="companyId" type="hidden" value={companyId} />
+          <input name="entryId" type="hidden" value={entryId} />
+          <div className="delete-confirm-actions">
+            <Button
+              autoFocus
+              disabled={pending}
+              onClick={close}
+              type="button"
+              variant="outline"
+            >
+              Cancel
+            </Button>
+            <Button
+              className="delete-confirm-submit"
+              disabled={pending}
+              type="submit"
+            >
+              <Trash2 data-icon="inline-start" />
+              {pending ? "Deleting…" : "Delete entry"}
+            </Button>
+          </div>
+          <ActionFeedback state={state} />
+        </form>
+      </dialog>
+    </>
+  );
 }
 
 export function TimerPanel({

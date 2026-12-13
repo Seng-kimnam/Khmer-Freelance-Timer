@@ -302,7 +302,6 @@ export function Dashboard({
         <div className="dashboard-content" key={`${data.company.id}-${view}`}>
           <DashboardPanels
             data={data}
-            today={today}
             view={view}
             onViewChange={changeView}
             selectedProject={selectedProject}

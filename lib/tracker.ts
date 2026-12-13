@@ -58,8 +58,15 @@ export type DashboardData = {
   company: { id: string; name: string; manualTimeEnabled: boolean }
   companies: Array<{ id: string; name: string; role: MemberRole }>
   role: MemberRole
-  metrics: { hoursToday: number; hoursWeek: number; allTimeSeconds: number; activeWorkers: number }
+  metrics: {
+    hoursToday: number
+    hoursWeek: number
+    hoursMonth: number
+    allTimeSeconds: number
+    activeWorkers: number
+  }
   weeklyHours: Array<{ label: string; hours: number; date: string }>
+  monthlyHours: Array<{ label: string; hours: number; date: string }>
   projects: Array<{ id: string; name: string; description: string; status: string; peopleCount: number }>
   team: Array<{ id: string; name: string; email: string; role: string; active: boolean }>
   currentSession: null | { id: string; status: string; startedAt: string; segmentStartedAt: string | null; elapsedSeconds: number; projectId: string; projectName: string }
@@ -111,8 +118,10 @@ export async function getDashboardData(
   today.setUTCHours(0, 0, 0, 0)
   const weekStart = new Date(today)
   weekStart.setUTCDate(today.getUTCDate() - 6)
+  const monthStart = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1))
+  const entryStart = weekStart < monthStart ? weekStart : monthStart
 
-  const timeWindow = or(gte(timeEntries.startedAt, weekStart), isNull(timeEntries.endedAt), gte(timeEntries.endedAt, weekStart))
+  const timeWindow = or(gte(timeEntries.startedAt, entryStart), isNull(timeEntries.endedAt), gte(timeEntries.endedAt, entryStart))
   const timeFilter = role === 'manager'
     ? and(eq(timeEntries.companyId, companyId), timeWindow)
     : and(eq(timeEntries.companyId, companyId), eq(timeEntries.clerkUserId, clerkUserId), timeWindow)
@@ -168,6 +177,16 @@ export async function getDashboardData(
     return { label: date.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' }), hours, date: key }
   })
   const hoursWeek = weeklyHours.reduce((total, day) => total + day.hours, 0)
+  const monthlyHours = Array.from({ length: today.getUTCDate() }, (_, index) => {
+    const date = new Date(monthStart)
+    date.setUTCDate(index + 1)
+    const end = new Date(date)
+    end.setUTCDate(end.getUTCDate() + 1)
+    const key = dayKey(date)
+    const hours = entryRows.reduce((total, entry) => total + intervalMs(entry, date, end), 0) / 3_600_000
+    return { label: String(index + 1), hours, date: key }
+  })
+  const hoursMonth = monthlyHours.reduce((total, day) => total + day.hours, 0)
 
   const sessions = await db
     .select({
@@ -221,10 +240,12 @@ export async function getDashboardData(
     metrics: {
       hoursToday,
       hoursWeek,
+      hoursMonth,
       allTimeSeconds: Number(allTimeEntryTotals?.seconds ?? 0),
       activeWorkers,
     },
     weeklyHours,
+    monthlyHours,
     projects: projectSummaries,
     team: memberRows.map((member) => ({
       ...member,
@@ -240,16 +261,18 @@ export async function getDashboardData(
       projectName: current.projectName,
     } : null,
     reports: reportRows.map((report) => ({ id: report.id, name: report.name, date: String(report.date), summary: report.summary })),
-    timeEntries: entryRows.slice(0, 8).map((entry) => ({
-      id: entry.id,
-      name: entry.name,
-      clerkUserId: entry.clerkUserId,
-      projectId: entry.projectId,
-      projectName: entry.projectName,
-      startedAt: entry.startedAt.toISOString(),
-      endedAt: entry.endedAt?.toISOString() ?? null,
-      source: entry.source,
-      removable: Boolean(entry.endedAt && entry.sessionStatus === 'stopped'),
-    })),
+    timeEntries: entryRows
+      .filter((entry) => (entry.endedAt?.getTime() ?? now) >= weekStart.getTime())
+      .map((entry) => ({
+        id: entry.id,
+        name: entry.name,
+        clerkUserId: entry.clerkUserId,
+        projectId: entry.projectId,
+        projectName: entry.projectName,
+        startedAt: entry.startedAt.toISOString(),
+        endedAt: entry.endedAt?.toISOString() ?? null,
+        source: entry.source,
+        removable: Boolean(entry.endedAt && entry.sessionStatus === 'stopped'),
+      })),
   }
 }

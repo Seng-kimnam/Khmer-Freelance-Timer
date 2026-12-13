@@ -5,16 +5,12 @@ import type { ReactNode } from "react";
 import {
   ArrowLeft,
   ArrowRight,
-  BriefcaseBusiness,
   CalendarDays,
-  Check,
   Clock3,
-  DollarSign,
   Download,
   FileText,
   Plus,
   Users,
-  Zap,
 } from "lucide-react";
 import * as XLSX from "xlsx";
 import { Button } from "@/components/ui/button";
@@ -26,6 +22,7 @@ import {
   ManualTimeSettings,
   ProjectArchiveControl,
   ProjectSymbol,
+  RemoveTimeEntryButton,
   TimerPanel,
 } from "@/components/tracker-forms";
 import type { DashboardData } from "@/lib/tracker";
@@ -55,45 +52,6 @@ function MetricCard({
   );
 }
 
-const moneyFormatter = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-  maximumFractionDigits: 2,
-});
-
-function EarningsMetric({ data }: { data: DashboardData }) {
-  const segmentStartedAt =
-    data.currentSession?.status === "active"
-      ? data.currentSession.segmentStartedAt
-      : null;
-  const [now, setNow] = useState(0);
-
-  useEffect(() => {
-    if (!segmentStartedAt) return;
-    const update = () => setNow(Date.now());
-    update();
-    const interval = window.setInterval(update, 1000);
-    return () => window.clearInterval(interval);
-  }, [segmentStartedAt]);
-
-  const liveSeconds =
-    segmentStartedAt && now
-      ? Math.max(0, (now - new Date(segmentStartedAt).getTime()) / 1000)
-      : 0;
-  const totalSeconds = data.metrics.allTimeSeconds + liveSeconds;
-  const earnings =
-    (totalSeconds / 3600) * (Number(data.profile.hourlyRate) || 0);
-
-  return (
-    <MetricCard
-      icon={<DollarSign size={15} />}
-      label="All-time earnings"
-      value={moneyFormatter.format(earnings)}
-      foot={`${Math.floor(totalSeconds / 60)} tracked minutes`}
-    />
-  );
-}
-
 function Metrics({ data }: { data: DashboardData }) {
   return (
     <div className="metric-grid">
@@ -110,69 +68,12 @@ function Metrics({ data }: { data: DashboardData }) {
         foot="Time connected to real work"
       />
       <MetricCard
-        icon={<Zap size={15} />}
-        label={data.role === "manager" ? "Working now" : "Timer status"}
-        value={
-          data.role === "manager"
-            ? `${data.metrics.activeWorkers}`
-            : data.currentSession?.status === "active"
-              ? "On"
-              : "Off"
-        }
-        foot={
-          data.role === "manager"
-            ? "Teammates with an active timer"
-            : data.currentSession?.status === "paused"
-              ? "Your timer is paused"
-              : "Your personal timer"
-        }
+        icon={<CalendarDays size={15} />}
+        label="This month"
+        value={`${data.metrics.hoursMonth.toFixed(1)}h`}
+        foot="Time tracked so far this month"
       />
-      <MetricCard
-        icon={<BriefcaseBusiness size={15} />}
-        label="Active projects"
-        value={`${data.projects.filter((project) => project.status === "active").length}`}
-        foot="Ready for focused work"
-      />
-      <EarningsMetric data={data} />
     </div>
-  );
-}
-
-function WeeklyChart({ data, today }: { data: DashboardData; today: string }) {
-  const maxHours = Math.max(2, ...data.weeklyHours.map((day) => day.hours));
-  return (
-    <section className="panel">
-      <div className="panel-head">
-        <div>
-          <h3>Time, at a glance</h3>
-          <p>Daily recorded time across the past week</p>
-        </div>
-        <span className="status-badge active">Last 7 days</span>
-      </div>
-      <div
-        className="chart-area"
-        role="img"
-        aria-label={`Recorded time by day. Total: ${data.metrics.hoursWeek.toFixed(1)} hours.`}
-      >
-        {data.weeklyHours.map((day) => (
-          <div className="chart-column" key={day.date}>
-            <div className="chart-bar-track">
-              <div
-                className={`chart-bar${day.date === today ? " today" : ""}`}
-                style={{
-                  height: `${Math.max(day.hours ? 5 : 2, (day.hours / maxHours) * 100)}%`,
-                }}
-              />
-            </div>
-            <span className="chart-label">{day.label}</span>
-          </div>
-        ))}
-      </div>
-      <div className="chart-legend">
-        <span>Recorded hours</span>
-        <strong>{data.metrics.hoursWeek.toFixed(1)} hrs</strong>
-      </div>
-    </section>
   );
 }
 
@@ -431,14 +332,25 @@ function TimeHistory({
 }) {
   const [now, setNow] = useState<number | null>(null);
   const [mounted, setMounted] = useState(false);
+  const [page, setPage] = useState(0);
   const entries = projectId
     ? data.timeEntries.filter((entry) => entry.projectId === projectId)
     : data.timeEntries;
+  const pageCount = Math.max(1, Math.ceil(entries.length / PAGE_SIZE));
+  const visibleEntries = entries.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
 
   useEffect(() => {
     setNow(Date.now());
     setMounted(true);
   }, []);
+
+  useEffect(() => {
+    setPage(0);
+  }, [projectId]);
+
+  useEffect(() => {
+    setPage((current) => Math.min(current, pageCount - 1));
+  }, [pageCount]);
 
   return (
     <section className="panel">
@@ -454,58 +366,77 @@ function TimeHistory({
         <Clock3 size={16} color="var(--accent)" />
       </div>
       {entries.length ? (
-        <div className="report-list">
-          {entries.map((entry) => {
-            const endTime = entry.endedAt
-              ? new Date(entry.endedAt).getTime()
-              : now;
-            const duration =
-              endTime === null
-                ? null
-                : Math.max(0, endTime - new Date(entry.startedAt).getTime());
-            const dateOptions = {
-              weekday: "short" as const,
-              hour: "numeric" as const,
-              minute: "2-digit" as const,
-            };
-            const startedAt = new Date(entry.startedAt);
-            const endedAt = entry.endedAt ? new Date(entry.endedAt) : null;
-            return (
-              <article className="report-row" key={entry.id}>
-                <div className="report-row-head">
-                  <strong>
-                    {entry.name} · {entry.projectName}
-                    {entry.source === "manual" ? " · manual" : ""}
-                  </strong>
-                  <span>
-                    {duration === null
-                      ? "—"
-                      : (duration / 3_600_000).toFixed(1)}{" "}
-                    hrs
-                  </span>
-                </div>
-                <p>
-                  {startedAt.toLocaleString(
-                    "en-US",
-                    mounted ? dateOptions : { ...dateOptions, timeZone: "UTC" },
-                  )}
-                  {endedAt
-                    ? ` — ${endedAt.toLocaleTimeString(
-                        "en-US",
-                        mounted
-                          ? { hour: "numeric", minute: "2-digit" }
-                          : {
-                              hour: "numeric",
-                              minute: "2-digit",
-                              timeZone: "UTC",
-                            },
-                      )}`
-                    : " — In progress"}
-                </p>
-              </article>
-            );
-          })}
-        </div>
+        <>
+          <div className="report-list">
+            {visibleEntries.map((entry) => {
+              const endTime = entry.endedAt
+                ? new Date(entry.endedAt).getTime()
+                : now;
+              const duration =
+                endTime === null
+                  ? null
+                  : Math.max(0, endTime - new Date(entry.startedAt).getTime());
+              const dateOptions = {
+                weekday: "short" as const,
+                hour: "numeric" as const,
+                minute: "2-digit" as const,
+              };
+              const startedAt = new Date(entry.startedAt);
+              const endedAt = entry.endedAt ? new Date(entry.endedAt) : null;
+              return (
+                <article className="report-row" key={entry.id}>
+                  <div className="report-row-head">
+                    <strong>
+                      {entry.name} · {entry.projectName}
+                      {entry.source === "manual" ? " · manual" : ""}
+                    </strong>
+                    <div className="time-entry-meta">
+                      <span>
+                        {duration === null
+                          ? "—"
+                          : (duration / 3_600_000).toFixed(1)}{" "}
+                        hrs
+                      </span>
+                      {entry.clerkUserId === data.profile.id &&
+                        entry.removable && (
+                          <RemoveTimeEntryButton
+                            companyId={data.company.id}
+                            entryId={entry.id}
+                            projectName={entry.projectName}
+                          />
+                        )}
+                    </div>
+                  </div>
+                  <p>
+                    {startedAt.toLocaleString(
+                      "en-US",
+                      mounted
+                        ? dateOptions
+                        : { ...dateOptions, timeZone: "UTC" },
+                    )}
+                    {endedAt
+                      ? ` — ${endedAt.toLocaleTimeString(
+                          "en-US",
+                          mounted
+                            ? { hour: "numeric", minute: "2-digit" }
+                            : {
+                                hour: "numeric",
+                                minute: "2-digit",
+                                timeZone: "UTC",
+                              },
+                        )}`
+                      : " — In progress"}
+                  </p>
+                </article>
+              );
+            })}
+          </div>
+          <Pagination
+            page={page}
+            pageCount={pageCount}
+            onPageChange={setPage}
+          />
+        </>
       ) : (
         <EmptyState
           title="No time recorded yet"
@@ -522,14 +453,12 @@ function TimeHistory({
 
 export function DashboardPanels({
   data,
-  today,
   view,
   onViewChange,
   selectedProject,
   onProjectSelect,
 }: {
   data: DashboardData;
-  today: string;
   view: DashboardView;
   onViewChange: (view: DashboardView) => void;
   selectedProject: DashboardData["projects"][number] | null;
@@ -657,52 +586,8 @@ export function DashboardPanels({
               : "Here’s your workday, all in one place."}
           </p>
         </div>
-        <span className="role-pill">
-          <Check size={13} />
-          {data.role === "manager"
-            ? "Business owner"
-            : data.role === "freelancer"
-              ? "Freelancer"
-              : "Employee"}
-        </span>
       </div>
       <Metrics data={data} />
-      <div className="content-grid">
-        <div className="content-stack">
-          <WeeklyChart data={data} today={today} />
-          {data.role !== "employee" && <ReportsList data={data} />}
-        </div>
-        <div className="content-stack">
-          <TimerPanel data={data} />
-          {data.role === "manager" ? (
-            <TeamPanel data={data} />
-          ) : (
-            <TimeHistory data={data} />
-          )}
-          {data.role === "manager" && (
-            <div className="panel quick-link-panel">
-              <h3>Keep the team moving</h3>
-              <p>Create a focused project or bring the next teammate in.</p>
-              <div className="quick-link-actions">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => onViewChange("projects")}
-                >
-                  Add a project <ArrowRight data-icon="inline-end" />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => onViewChange("team")}
-                >
-                  Open team <ArrowRight data-icon="inline-end" />
-                </Button>
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
     </>
   );
 }
