@@ -4,7 +4,9 @@ import {
   check,
   date,
   foreignKey,
+  integer,
   index,
+  jsonb,
   numeric,
   pgTable,
   primaryKey,
@@ -39,10 +41,12 @@ export const memberships = pgTable('memberships', {
   companyId: uuid('company_id').notNull().references(() => companies.id, { onDelete: 'cascade' }),
   clerkUserId: text('clerk_user_id').notNull().references(() => appUsers.clerkUserId, { onDelete: 'cascade' }),
   role: text('role').notNull(),
+  weeklyLimitMinutes: integer('weekly_hour_limit_minutes'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   unique('memberships_company_id_clerk_user_id_key').on(table.companyId, table.clerkUserId),
-  check('memberships_role_check', sql`${table.role} in ('manager', 'employee', 'freelancer')`),
+  check('memberships_role_check', sql`${table.role} in ('client', 'freelancer')`),
+  check('memberships_weekly_hour_limit_check', sql`${table.weeklyLimitMinutes} is null or (${table.weeklyLimitMinutes} >= 0 and ${table.weeklyLimitMinutes} <= 10080 and ${table.weeklyLimitMinutes} % 15 = 0)`),
   index('memberships_user_company_idx').on(table.clerkUserId, table.companyId),
 ])
 
@@ -93,6 +97,8 @@ export const workSessions = pgTable('work_sessions', {
   status: text('status').notNull(),
   startedAt: timestamp('started_at', { withTimezone: true }).defaultNow().notNull(),
   endedAt: timestamp('ended_at', { withTimezone: true }),
+  autoStopAt: timestamp('auto_stop_at', { withTimezone: true }),
+  weeklyLimitWeekStart: date('weekly_limit_week_start'),
 }, (table) => [
   foreignKey({ columns: [table.projectId, table.companyId], foreignColumns: [projects.id, projects.companyId] }).onDelete('cascade'),
   foreignKey({ columns: [table.taskId, table.projectId], foreignColumns: [tasks.id, tasks.projectId] }).onDelete('set null'),
@@ -111,6 +117,7 @@ export const timeEntries = pgTable('time_entries', {
   taskId: uuid('task_id'),
   startedAt: timestamp('started_at', { withTimezone: true }).defaultNow().notNull(),
   endedAt: timestamp('ended_at', { withTimezone: true }),
+  autoStopAt: timestamp('auto_stop_at', { withTimezone: true }),
   source: text('source').notNull().default('timer'),
 }, (table) => [
   foreignKey({ columns: [table.sessionId, table.companyId], foreignColumns: [workSessions.id, workSessions.companyId] }).onDelete('cascade'),
@@ -130,14 +137,60 @@ export const workReports = pgTable('work_reports', {
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [index('work_reports_company_date_idx').on(table.companyId, table.reportDate)])
 
+export const timeActivityAlerts = pgTable('time_activity_alerts', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  companyId: uuid('company_id').notNull().references(() => companies.id, { onDelete: 'cascade' }),
+  recipientUserId: text('recipient_user_id').notNull().references(() => appUsers.clerkUserId, { onDelete: 'cascade' }),
+  actorUserId: text('actor_user_id').notNull().references(() => appUsers.clerkUserId, { onDelete: 'cascade' }),
+  projectId: uuid('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),
+  event: text('event').notNull(),
+  eventAt: timestamp('event_at', { withTimezone: true }).defaultNow().notNull(),
+  readAt: timestamp('read_at', { withTimezone: true }),
+}, (table) => [
+  check('time_activity_alerts_event_check', sql`${table.event} in ('started', 'stopped')`),
+  index('time_activity_alerts_recipient_company_event_idx').on(table.recipientUserId, table.companyId, table.eventAt),
+])
+
+export type PeriodReportEntrySnapshot = {
+  entryId: string
+  projectName: string
+  startedAt: string
+  endedAt: string | null
+  durationSeconds: number
+}
+
+export const periodReports = pgTable('period_reports', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  companyId: uuid('company_id').notNull().references(() => companies.id, { onDelete: 'cascade' }),
+  clerkUserId: text('clerk_user_id').notNull().references(() => appUsers.clerkUserId, { onDelete: 'cascade' }),
+  periodType: text('period_type').notNull(),
+  periodStart: date('period_start').notNull(),
+  periodEnd: date('period_end').notNull(),
+  summary: text('summary').notNull(),
+  totalSeconds: integer('total_seconds').notNull(),
+  entriesSnapshot: jsonb('entries_snapshot').$type<PeriodReportEntrySnapshot[]>().notNull(),
+  status: text('status').notNull().default('submitted'),
+  reviewedBy: text('reviewed_by').references(() => appUsers.clerkUserId, { onDelete: 'set null' }),
+  reviewNote: text('review_note'),
+  reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  unique('period_reports_company_user_period_key').on(table.companyId, table.clerkUserId, table.periodType, table.periodStart),
+  check('period_reports_period_type_check', sql`${table.periodType} in ('weekly', 'monthly')`),
+  check('period_reports_status_check', sql`${table.status} in ('submitted', 'approved', 'disputed')`),
+  check('period_reports_period_dates_check', sql`${table.periodEnd} >= ${table.periodStart}`),
+  check('period_reports_total_seconds_check', sql`${table.totalSeconds} >= 0`),
+  index('period_reports_company_period_idx').on(table.companyId, table.periodStart, table.status),
+])
+
 export const companyInvites = pgTable('company_invites', {
   id: uuid('id').defaultRandom().primaryKey(),
   companyId: uuid('company_id').notNull().references(() => companies.id, { onDelete: 'cascade' }),
   email: text('email').notNull(),
-  role: text('role').notNull().default('employee'),
+  role: text('role').notNull().default('freelancer'),
   tokenHash: text('token_hash').notNull().unique(),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   claimedAt: timestamp('claimed_at', { withTimezone: true }),
   createdBy: text('created_by').notNull().references(() => appUsers.clerkUserId),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
-}, (table) => [check('company_invites_role_check', sql`${table.role} = 'employee'`)])
+}, (table) => [check('company_invites_role_check', sql`${table.role} in ('client', 'freelancer')`)])

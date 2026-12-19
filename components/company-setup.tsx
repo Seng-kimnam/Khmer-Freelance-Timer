@@ -44,13 +44,13 @@ export function CompanySetup({ name }: { name: string }) {
               </span>
             </label>
             <label className="role-choice-card">
-              <input type="radio" name="role" value="manager" required />
+              <input type="radio" name="role" value="client" required />
               <span className="role-choice-icon">
                 <BriefcaseBusiness size={18} />
               </span>
               <span>
-                <strong>Business owner</strong>
-                <small>Create a team workspace and invite employees.</small>
+                <strong>Client</strong>
+                <small>Create a workspace, manage freelancers, and review their time.</small>
               </span>
             </label>
           </fieldset>
@@ -76,10 +76,10 @@ export function CompanySetup({ name }: { name: string }) {
         </div>
         <p className="invite-link">
           <Users size={17} /> Have an invite? Open the invitation link your
-          manager shared.
+          client shared.
         </p>
         <p className="setup-footnote">
-          Business owners can invite teammates. Freelancer workspaces stay
+          Clients can invite teammates. Freelancer workspaces stay
           focused on your own work.
         </p>
       </div>

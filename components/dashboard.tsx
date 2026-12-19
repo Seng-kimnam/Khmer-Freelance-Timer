@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import {
   BriefcaseBusiness,
   CalendarDays,
+  ClipboardList,
   Clock3,
   LayoutDashboard,
   Settings2,
@@ -13,25 +14,26 @@ import {
   Users,
   WifiOff,
 } from "lucide-react";
+import { ActivityAlertCenter } from "@/components/activity-alert-center";
 import {
   DashboardPanels,
   type DashboardView,
 } from "@/components/dashboard-panels";
 import { TimerExitGuard } from "@/components/timer-exit-guard";
 import type { DashboardData } from "@/lib/tracker";
+import { formatTimerDuration, getCambodiaDateKey } from "@/lib/time-format";
 
 const navigation: Array<{
   id: DashboardView;
   label: string;
   icon: typeof LayoutDashboard;
   href?: string;
-  managerOnly?: boolean;
-  employeeOnly?: boolean;
+  clientOnly?: boolean;
 }> = [
   { id: "overview", label: "Overview", icon: LayoutDashboard, href: "/dashboard" },
   { id: "projects", label: "Projects", icon: BriefcaseBusiness, href: "/project" },
-  // { id: "project-time", label: "Time tracking", icon: Clock3, href: "/timer" },
-  { id: "team", label: "Team", icon: Users, managerOnly: true },
+  { id: "team", label: "Team", icon: Users, href: "/team", clientOnly: true },
+  { id: "reports", label: "Reports", icon: ClipboardList, href: "/reports" },
 ];
 
 const viewContent: Record<
@@ -47,6 +49,7 @@ const viewContent: Record<
     description: "Shared focus for the work ahead.",
   },
   team: { title: "Team", description: "People and progress, together." },
+  reports: { title: "Reports", description: "Tracked hours ready for review." },
   "project-time": {
     title: "Project time",
     description: "Track work against a project.",
@@ -62,13 +65,6 @@ function initials(name: string) {
     .toUpperCase();
 }
 
-function formatLocalDate(date: Date) {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
 export function Dashboard({
   data,
   today,
@@ -77,7 +73,7 @@ export function Dashboard({
 }: {
   data: DashboardData;
   today: string;
-  route?: "dashboard" | "projects" | "timer";
+  route?: "dashboard" | "projects" | "timer" | "reports" | "team";
   selectedProjectId?: string;
 }) {
   const [dashboardView, setDashboardView] =
@@ -87,17 +83,24 @@ export function Dashboard({
       ? "projects"
       : route === "timer"
         ? "project-time"
-        : dashboardView;
+        : route === "reports"
+          ? "reports"
+          : route === "team"
+            ? "team"
+            : dashboardView;
   const [online, setOnline] = useState(true);
   const [dateLabel, setDateLabel] = useState(() =>
     new Intl.DateTimeFormat("en-US", {
       weekday: "long",
       month: "long",
       day: "numeric",
-      timeZone: "UTC",
+      timeZone: "Asia/Phnom_Penh",
     }).format(new Date(`${today}T00:00:00.000Z`)),
   );
-  const [dateTime, setDateTime] = useState(today);
+  const [dateTime, setDateTime] = useState(() =>
+    getCambodiaDateKey(new Date(`${today}T00:00:00.000Z`)),
+  );
+  const [timerNow, setTimerNow] = useState(0);
   const router = useRouter();
 
   useEffect(() => {
@@ -107,9 +110,10 @@ export function Dashboard({
         weekday: "long",
         month: "long",
         day: "numeric",
+        timeZone: "Asia/Phnom_Penh",
       }).format(now),
     );
-    setDateTime(formatLocalDate(now));
+    setDateTime(getCambodiaDateKey(now));
   }, []);
 
   useEffect(() => {
@@ -122,6 +126,26 @@ export function Dashboard({
       window.removeEventListener("offline", updateConnection);
     };
   }, []);
+  useEffect(() => {
+    if (data.currentSession?.status !== "active") {
+      setTimerNow(0);
+      return;
+    }
+
+    const updateTimer = () => setTimerNow(Date.now());
+    updateTimer();
+    const interval = window.setInterval(updateTimer, 1000);
+    return () => window.clearInterval(interval);
+  }, [
+    data.currentSession?.id,
+    data.currentSession?.segmentStartedAt,
+    data.currentSession?.status,
+  ]);
+  useEffect(() => {
+    if (route === "timer" || data.currentSession?.status !== "active") return;
+    const interval = window.setInterval(() => router.refresh(), 15_000);
+    return () => window.clearInterval(interval);
+  }, [data.currentSession?.id, data.currentSession?.status, route, router]);
   useEffect(() => {
     if (data.currentSession?.status !== "active") return;
     let allowUnload = false;
@@ -141,22 +165,50 @@ export function Dashboard({
     };
   }, [data.currentSession?.status]);
   const navigationItems = navigation
-    .filter((item) => !item.managerOnly || data.role === "manager")
-    .filter((item) => !item.employeeOnly || data.role === "employee");
+    .filter((item) => !item.clientOnly || data.role === "client");
   const roleLabel =
-    data.role === "manager"
-      ? "Business owner"
-      : data.role === "freelancer"
-        ? "Freelancer"
-        : "Employee";
+    data.role === "client" ? "Client" : "Freelancer";
   const selectedProject =
     data.projects.find((project) => project.id === selectedProjectId) ?? null;
+  const session =
+    data.currentSession &&
+    (!selectedProjectId || data.currentSession.projectId === selectedProjectId)
+      ? data.currentSession
+      : null;
+  const liveSeconds =
+    session?.status === "active" &&
+    session.segmentStartedAt &&
+    timerNow > 0
+      ? Math.max(
+          0,
+          (timerNow - new Date(session.segmentStartedAt).getTime()) / 1000,
+        )
+      : 0;
+  const elapsedSeconds = (session?.elapsedSeconds ?? 0) + liveSeconds;
+  const timerReadout = formatTimerDuration(
+    session?.status === "active"
+      ? Math.max(1, Math.ceil(elapsedSeconds))
+      : elapsedSeconds,
+  );
+  const watchProjectId = selectedProjectId ?? session?.projectId;
+  const watchHref = `/timer?companyId=${encodeURIComponent(data.company.id)}${
+    watchProjectId ? `&projectId=${encodeURIComponent(watchProjectId)}` : ""
+  }`;
   const title =
     view === "project-time" && selectedProject
       ? { title: selectedProject.name, description: "Track time for this project." }
       : viewContent[view];
   function changeCompany(companyId: string) {
-    const path = route === "projects" ? "/project" : route === "timer" ? "/timer" : "/dashboard";
+    const path =
+      route === "projects"
+        ? "/project"
+        : route === "timer"
+          ? "/timer"
+          : route === "reports"
+            ? "/reports"
+            : route === "team"
+              ? "/team"
+              : "/dashboard";
     router.push(`${path}?companyId=${encodeURIComponent(companyId)}`);
   }
   function openProjectTime(projectId: string) {
@@ -171,6 +223,14 @@ export function Dashboard({
     }
     if (nextView === "project-time") {
       router.push(`/timer?companyId=${encodeURIComponent(data.company.id)}`);
+      return;
+    }
+    if (nextView === "reports") {
+      router.push(`/reports?companyId=${encodeURIComponent(data.company.id)}`);
+      return;
+    }
+    if (nextView === "team") {
+      router.push(`/team?companyId=${encodeURIComponent(data.company.id)}`);
       return;
     }
     setDashboardView(nextView);
@@ -244,6 +304,24 @@ export function Dashboard({
             );
           })}
         </nav>
+        <Link
+          className="sidebar-watch-link"
+          href={watchHref}
+          aria-current={view === "project-time" ? "page" : undefined}
+          aria-label={`${session?.status === "active" ? "Running" : session?.status === "paused" ? "Paused" : "No"} timer, ${timerReadout}`}
+          data-status={session?.status ?? "idle"}
+        >
+          <span className="sidebar-watch-face">
+            <Clock3 className="sidebar-watch-icon" size={26} strokeWidth={1.5} />
+            <time
+              className="sidebar-watch-time"
+              dateTime={`PT${Math.floor(elapsedSeconds)}S`}
+              aria-hidden="true"
+            >
+              {timerReadout}
+            </time>
+          </span>
+        </Link>
         <div className="sidebar-bottom">
           <div className="sidebar-help">
             <ShieldCheck size={15} />
@@ -281,6 +359,12 @@ export function Dashboard({
             <span className="brand-name">Freelancer Timer KH</span>
           </a>
           <div className="topbar-date">
+            {data.role === "client" && (
+              <ActivityAlertCenter
+                companyId={data.company.id}
+                initialAlerts={data.activityAlerts}
+              />
+            )}
             <CalendarDays size={16} />
             <time dateTime={dateTime}>{dateLabel}</time>
             <span className="mobile-user">
@@ -302,7 +386,7 @@ export function Dashboard({
         <div className="dashboard-content" key={`${data.company.id}-${view}`}>
           <DashboardPanels
             data={data}
-            today={today}
+            today={dateTime}
             view={view}
             onViewChange={changeView}
             selectedProject={selectedProject}

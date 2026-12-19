@@ -19,11 +19,15 @@ import {
   Send,
   Square,
   TimerReset,
+  UserMinus,
 } from "lucide-react";
+import { useRouter } from "next/navigation";
 import {
   createInviteAction,
   createManualTimeEntryAction,
   createProjectAction,
+  removeFreelancerAction,
+  setFreelancerWeeklyLimitAction,
   setHourlyRateAction,
   setManualTimeAction,
   setProjectArchivedAction,
@@ -34,21 +38,18 @@ import {
 import { initialActionState, type ActionState } from "@/lib/action-state";
 import { ActionFeedback, useActionToast } from "@/components/action-feedback";
 import { Button } from "@/components/ui/button";
+import { getAppUrl } from "@/lib/app-url";
+import { formatTimerDuration } from "@/lib/time-format";
 import type { DashboardData } from "@/lib/tracker";
 
 type ProjectOption = DashboardData["projects"][number];
 type TeamOption = DashboardData["team"][number];
 
-function formatTimer(totalSeconds: number) {
-  const seconds = Math.max(0, Math.floor(totalSeconds));
-  const hours = Math.floor(seconds / 3600)
-    .toString()
-    .padStart(2, "0");
-  const minutes = Math.floor((seconds % 3600) / 60)
-    .toString()
-    .padStart(2, "0");
-  const remainder = (seconds % 60).toString().padStart(2, "0");
-  return `${hours}:${minutes}:${remainder}`;
+function currentUtcWeekKey() {
+  const date = new Date();
+  date.setUTCHours(0, 0, 0, 0);
+  date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7));
+  return date.toISOString().slice(0, 10);
 }
 
 function formatUsd(amount: number) {
@@ -67,6 +68,9 @@ export function TimerPanel({
   data: DashboardData;
   projectId?: string;
 }) {
+  const autoStopFormRef = useRef<HTMLFormElement>(null);
+  const rolloverFormRef = useRef<HTMLFormElement>(null);
+  const router = useRouter();
   const [optimisticSession, setOptimisticSession] = useOptimistic(
     data.currentSession,
   );
@@ -103,6 +107,25 @@ export function TimerPanel({
         } else if (intent === "stop") {
           setOptimisticSession(null);
         }
+      } else if (!currentSession && intent === "start") {
+        const projectId = formData.get("projectId");
+        const project = data.projects.find(
+          (item) => item.id === projectId,
+        );
+        if (project) {
+          const startedAt = new Date().toISOString();
+          setOptimisticSession({
+            id: `starting-${project.id}`,
+            status: "active",
+            startedAt,
+            segmentStartedAt: startedAt,
+            autoStopAt: null,
+            weeklyLimitWeekStart: null,
+            elapsedSeconds: 0,
+            projectId: project.id,
+            projectName: project.name,
+          });
+        }
       }
 
       return timerAction(previousState, formData);
@@ -115,7 +138,18 @@ export function TimerPanel({
   );
   const [now, setNow] = useState(0);
   const [online, setOnline] = useState(true);
-  const session = optimisticSession;
+  const sessionOnAnotherProject =
+    projectId &&
+    data.currentSession &&
+    data.currentSession.projectId !== projectId
+      ? data.currentSession
+      : null;
+  const session =
+    optimisticSession &&
+    (!projectId || optimisticSession.projectId === projectId)
+      ? optimisticSession
+      : null;
+  const otherWorkspaceSession = data.otherWorkspaceSession;
 
   useEffect(() => {
     const updateConnection = () => setOnline(window.navigator.onLine);
@@ -129,6 +163,12 @@ export function TimerPanel({
   }, []);
 
   useEffect(() => {
+    if (data.currentSession?.status !== "active") return;
+    const interval = window.setInterval(() => router.refresh(), 15_000);
+    return () => window.clearInterval(interval);
+  }, [data.currentSession?.id, data.currentSession?.status, router]);
+
+  useEffect(() => {
     if (!session || session.status !== "active" || !session.segmentStartedAt)
       return;
     const update = () => setNow(Date.now());
@@ -137,12 +177,89 @@ export function TimerPanel({
     return () => window.clearInterval(timer);
   }, [session?.id, session?.status, session?.segmentStartedAt]);
 
+  useEffect(() => {
+    if (
+      !session ||
+      session.status !== "active" ||
+      data.weeklyLimitMinutes === null ||
+      !session.weeklyLimitWeekStart ||
+      !online ||
+      pending
+    ) {
+      return;
+    }
+
+    const currentWeek = currentUtcWeekKey();
+    if (session.weeklyLimitWeekStart < currentWeek) {
+      const rollover = window.setTimeout(
+        () => rolloverFormRef.current?.requestSubmit(),
+        0,
+      );
+      return () => window.clearTimeout(rollover);
+    }
+
+    const nextWeek = new Date(`${currentWeek}T00:00:00.000Z`);
+    nextWeek.setUTCDate(nextWeek.getUTCDate() + 7);
+    const timeout = window.setTimeout(
+      () => rolloverFormRef.current?.requestSubmit(),
+      Math.max(0, nextWeek.getTime() - Date.now() + 100),
+    );
+    return () => window.clearTimeout(timeout);
+  }, [
+    data.weeklyLimitMinutes,
+    online,
+    pending,
+    session?.id,
+    session?.status,
+    session?.weeklyLimitWeekStart,
+  ]);
+
   const liveSeconds =
     session?.status === "active" && session.segmentStartedAt
       ? Math.max(0, (now - new Date(session.segmentStartedAt).getTime()) / 1000)
       : 0;
   const displayedSeconds = (session?.elapsedSeconds ?? 0) + liveSeconds;
+  const visibleTimerSeconds =
+    session?.status === "active"
+      ? Math.max(1, Math.ceil(displayedSeconds))
+      : displayedSeconds;
+  const remainingWeekSeconds =
+    data.weeklyLimitMinutes === null
+      ? null
+      : Math.max(
+          0,
+          data.weeklyLimitMinutes * 60 - data.metrics.hoursWeek * 3600,
+        );
+  useEffect(() => {
+    if (
+      !session ||
+      session.status !== "active" ||
+      !session.autoStopAt ||
+      (session.weeklyLimitWeekStart !== null &&
+        session.weeklyLimitWeekStart < currentUtcWeekKey()) ||
+      !online ||
+      pending
+    ) {
+      return;
+    }
+    const delay = Math.max(0, new Date(session.autoStopAt).getTime() - Date.now());
+    const timeout = window.setTimeout(
+      () => autoStopFormRef.current?.requestSubmit(),
+      delay,
+    );
+    return () => window.clearTimeout(timeout);
+  }, [
+    online,
+    pending,
+    session?.autoStopAt,
+    session?.id,
+    session?.status,
+    session?.weeklyLimitWeekStart,
+  ]);
+
   const hourlyRate = Number(data.profile.hourlyRate) || 0;
+  const hasHourlyRate =
+    Number.isFinite(hourlyRate) && hourlyRate > 0 && hourlyRate <= 100000;
   const sessionEarnings = (displayedSeconds / 3600) * hourlyRate;
 
   return (
@@ -153,10 +270,20 @@ export function TimerPanel({
       </div>
       <div className="timer-card-body">
         <div className="timer-display" aria-live="off">
-          {formatTimer(displayedSeconds)}
+          {formatTimerDuration(visibleTimerSeconds)}
+          {session && session.status === "active" && (
+            <form action={action} className="sr-only" ref={rolloverFormRef}>
+              <input name="companyId" type="hidden" value={data.company.id} />
+              <input name="intent" type="hidden" value="rollover" />
+              <input name="sessionId" type="hidden" value={session.id} />
+              <button type="submit">Reset weekly timer limit</button>
+            </form>
+          )}
         </div>
         <p className="timer-project-name">
-          {session ? session.projectName : "Choose a project to begin"}
+          {session?.projectName ??
+            data.projects.find((project) => project.id === projectId)?.name ??
+            "Choose a project to begin"}
         </p>
         <div className="earnings-summary" aria-live="off">
           <span>Session earnings estimate</span>
@@ -172,61 +299,119 @@ export function TimerPanel({
               id="hourly-rate"
               name="hourlyRate"
               type="number"
-              min="0"
+              min="0.01"
               max="100000"
               step="0.01"
               inputMode="decimal"
               defaultValue={hourlyRate.toFixed(2)}
               required
+              aria-describedby={!hasHourlyRate ? "hourly-rate-required" : undefined}
             />
             <Button variant="outline" type="submit" disabled={ratePending}>
               {ratePending ? "Saving…" : "Save rate"}
             </Button>
           </div>
           <ActionFeedback state={rateState} />
+          {!hasHourlyRate && (
+            <p id="hourly-rate-required" className="timer-helper" role="alert">
+              Set your hourly rate before starting a timer.
+            </p>
+          )}
         </form>
         {!session ? (
-          <form action={action} className="form-panel">
-            <input type="hidden" name="companyId" value={data.company.id} />
-            <input type="hidden" name="intent" value="start" />
-            <label className="form-label" htmlFor="timer-project">
-              Project
-            </label>
-            <select
-              className="form-select"
-              id="timer-project"
-              name="projectId"
-              required
-              defaultValue={projectId ?? ""}
-            >
-              <option value="" disabled>
-                Select a project
-              </option>
-              {data.projects
-                .filter(
-                  (project) =>
-                    project.status === "active" &&
-                    (!projectId || project.id === projectId),
-                )
-                .map((project) => (
-                  <option key={project.id} value={project.id}>
-                    {project.name}
-                  </option>
-                ))}
-            </select>
-            <Button
-              type="submit"
-              disabled={
-                pending ||
-                !online ||
-                !data.projects.some((project) => project.status === "active")
-              }
-            >
-              <Play data-icon="inline-start" />
-              {pending ? "Starting…" : "Start timer"}
-            </Button>
-            <ActionFeedback state={state} />
-          </form>
+          <>
+            {sessionOnAnotherProject && (
+              <div className="timer-session-warning" role="status">
+                <p>
+                  You have a {sessionOnAnotherProject.status} timer on{" "}
+                  {sessionOnAnotherProject.projectName}. Stop it before
+                  starting a timer for this project.
+                </p>
+                <Button
+                  onClick={() =>
+                    router.push(
+                      `/timer?companyId=${encodeURIComponent(data.company.id)}&projectId=${encodeURIComponent(sessionOnAnotherProject.projectId)}`,
+                    )
+                  }
+                  size="sm"
+                  type="button"
+                  variant="outline"
+                >
+                  Open that timer
+                </Button>
+              </div>
+            )}
+            {otherWorkspaceSession && (
+              <div className="timer-session-warning" role="status">
+                <p>
+                  You have a {otherWorkspaceSession.status} timer in{" "}
+                  {otherWorkspaceSession.companyName}. Open that workspace
+                  to manage it before starting another timer.
+                </p>
+                {data.companies.some(
+                  (company) => company.id === otherWorkspaceSession.companyId,
+                ) && (
+                  <Button
+                    onClick={() =>
+                      router.push(
+                        `/timer?companyId=${encodeURIComponent(otherWorkspaceSession.companyId)}`,
+                      )
+                    }
+                    size="sm"
+                    type="button"
+                    variant="outline"
+                  >
+                    Open that timer
+                  </Button>
+                )}
+              </div>
+            )}
+            <form action={action} className="form-panel">
+              <input type="hidden" name="companyId" value={data.company.id} />
+              <input type="hidden" name="intent" value="start" />
+              <label className="form-label" htmlFor="timer-project">
+                Project
+              </label>
+              <select
+                className="form-select"
+                id="timer-project"
+                name="projectId"
+                required
+                defaultValue={projectId ?? ""}
+              >
+                <option value="" disabled>
+                  Select a project
+                </option>
+                {data.projects
+                  .filter(
+                    (project) =>
+                      project.status === "active" &&
+                      (!projectId || project.id === projectId),
+                  )
+                  .map((project) => (
+                    <option key={project.id} value={project.id}>
+                      {project.name}
+                    </option>
+                  ))}
+              </select>
+              <Button
+                type="submit"
+                disabled={
+                  pending ||
+                  !online ||
+                  Boolean(sessionOnAnotherProject) ||
+                  Boolean(otherWorkspaceSession) ||
+                  !hasHourlyRate ||
+                  (remainingWeekSeconds !== null && remainingWeekSeconds <= 0) ||
+                  !data.projects.some((project) => project.status === "active")
+                }
+              >
+                <Play data-icon="inline-start" />
+                {pending ? "Starting…" : "Start timer"}
+              </Button>
+              <ActionFeedback state={state} />
+            </form>
+          </>
         ) : (
           <>
             <div className="timer-controls">
@@ -257,13 +442,16 @@ export function TimerPanel({
                   />
                   <input type="hidden" name="intent" value="resume" />
                   <input type="hidden" name="sessionId" value={session.id} />
-                  <Button type="submit" disabled={pending || !online}>
+                  <Button
+                    type="submit"
+                    disabled={pending || !online || !hasHourlyRate}
+                  >
                     <Play data-icon="inline-start" />
                     Resume
                   </Button>
                 </form>
               )}
-              <form action={action}>
+              <form ref={autoStopFormRef} action={action}>
                 <input type="hidden" name="companyId" value={data.company.id} />
                 <input type="hidden" name="intent" value="stop" />
                 <input type="hidden" name="sessionId" value={session.id} />
@@ -279,8 +467,9 @@ export function TimerPanel({
             </div>
             <ActionFeedback state={state} />
             <p className="timer-helper">
-              Time is saved as work intervals. Paused time is never included in
-              your totals.
+              {remainingWeekSeconds === null
+                ? "Time is saved as work intervals. Paused time is never included in your totals."
+                : `Weekly cap: ${formatTimerDuration(remainingWeekSeconds)} remaining. The timer stops when it is reached.`}
             </p>
           </>
         )}
@@ -290,7 +479,7 @@ export function TimerPanel({
         <strong>{data.metrics.hoursToday.toFixed(1)} hrs</strong>
       </div>
       <div className="timer-stat-row">
-        <span>Past 7 days</span>
+        <span>This week</span>
         <strong>{data.metrics.hoursWeek.toFixed(1)} hrs</strong>
       </div>
     </section>
@@ -432,16 +621,113 @@ function Clock3Icon() {
   return <TimerReset size={16} />;
 }
 
+export function WeeklyLimitForm({
+  data,
+  member,
+}: {
+  data: DashboardData;
+  member: TeamOption;
+}) {
+  const [state, action, pending] = useActionState(
+    setFreelancerWeeklyLimitAction,
+    initialActionState,
+  );
+  return (
+    <form action={action} className="weekly-limit-form">
+      <input name="companyId" type="hidden" value={data.company.id} />
+      <input name="freelancerId" type="hidden" value={member.id} />
+      <label className="sr-only" htmlFor={`weekly-limit-${member.id}`}>
+        Weekly limit for {member.name}, in hours
+      </label>
+      <input
+        aria-label={`Weekly limit for ${member.name}, in hours`}
+        className="form-control"
+        defaultValue={
+          member.weeklyLimitMinutes === null
+            ? ""
+            : (member.weeklyLimitMinutes / 60).toString()
+        }
+        id={`weekly-limit-${member.id}`}
+        max="168"
+        min="0"
+        name="weeklyLimitHours"
+        placeholder="No limit"
+        step="0.25"
+        type="number"
+      />
+      <Button disabled={pending} size="sm" type="submit">
+        {pending ? "Saving…" : "Set hours"}
+      </Button>
+      <span className="weekly-limit-usage">
+        {member.hoursThisWeek.toFixed(1)}h used this week
+      </span>
+      <ActionFeedback state={state} />
+    </form>
+  );
+}
+
+export function RemoveFreelancerForm({
+  data,
+  member,
+}: {
+  data: DashboardData;
+  member: TeamOption;
+}) {
+  const [state, action, pending] = useActionState(
+    removeFreelancerAction,
+    initialActionState,
+  );
+  return (
+    <div className="remove-freelancer-form ">
+      <ActionDialog
+        className="remove-freelancer-dialog "
+        title={`Remove ${member.name}?`}
+        trigger={
+          <Button size="sm" type="button" variant="destructive">
+            <UserMinus data-icon="inline-start" />
+            Remove
+          </Button>
+        }
+      >
+        {(close) => (
+          <form action={action} className="remove-freelancer-confirmation">
+            <input name="companyId" type="hidden" value={data.company.id} />
+            <input name="freelancerId" type="hidden" value={member.id} />
+            <div className="remove-freelancer-warning">
+              <UserMinus aria-hidden="true" size={18} />
+              <p>
+                This removes {member.name} from the workspace and stops active
+                timers. Their time history will be kept.
+              </p>
+            </div>
+            <div className="remove-freelancer-actions">
+              <Button onClick={close} type="button" variant="outline">
+                Cancel
+              </Button>
+              <Button disabled={pending} type="submit" variant="destructive">
+                {pending ? "Removing…" : "Remove freelancer"}
+              </Button>
+            </div>
+            <ActionFeedback state={state} />
+          </form>
+        )}
+      </ActionDialog>
+    </div>
+  );
+}
+
 type ProjectEditor = DashboardData["projects"][number];
 
 function ActionDialog({
   title,
   trigger,
   children,
+  className,
 }: {
   title: string;
   trigger: React.ReactNode;
   children: (close: () => void) => React.ReactNode;
+  className?: string;
 }) {
   const [open, setOpen] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -458,7 +744,7 @@ function ActionDialog({
     <>
       <span onClick={() => setOpen(true)}>{trigger}</span>
       <dialog
-        className="form-dialog"
+        className={`form-dialog ${className ?? ""}`}
         onCancel={close}
         onClick={(event) => {
           if (event.target === dialogRef.current) close();
@@ -564,6 +850,40 @@ function ProjectForm({
         maxLength={300}
         defaultValue={project?.description ?? ""}
       />
+      {data.role === "client" && (
+        <fieldset className="project-assignees">
+          <legend>Assign freelancers</legend>
+          <p>Only selected freelancers can view and track time on this project.</p>
+          {data.team.some((member) => member.role === "freelancer") ? (
+            <div className="project-assignee-list">
+              {data.team
+                .filter((member) => member.role === "freelancer")
+                .map((member) => {
+                  const inputId = `${project?.id ?? "new"}-assignee-${member.id}`;
+                  return (
+                    <label htmlFor={inputId} key={member.id}>
+                      <input
+                        defaultChecked={
+                          project?.assignedFreelancerIds.includes(member.id) ??
+                          false
+                        }
+                        id={inputId}
+                        name="assignedFreelancerIds"
+                        type="checkbox"
+                        value={member.id}
+                      />
+                      <span>
+                        {member.name} <small>{member.email}</small>
+                      </span>
+                    </label>
+                  );
+                })}
+            </div>
+          ) : (
+            <p className="form-hint">Invite freelancers before assigning them.</p>
+          )}
+        </fieldset>
+      )}
       <Button className="dialog-submit" type="submit" disabled={pending}>
         {project ? (
           <Check data-icon="inline-start" />
@@ -654,7 +974,7 @@ export function InviteForm({ data }: { data: DashboardData }) {
     if (!state.inviteToken) return;
     try {
       await navigator.clipboard.writeText(
-        `${window.location.origin}/join/${state.inviteToken}`,
+        new URL(`/join/${state.inviteToken}`, getAppUrl(window.location.origin)).toString(),
       );
       setCopied(true);
       showToast({ message: "Invite link copied.", ok: true });
@@ -672,7 +992,7 @@ export function InviteForm({ data }: { data: DashboardData }) {
     <form action={action} className="panel form-panel">
       <h3>Invite a teammate</h3>
       <p className="form-hint">
-        We&apos;ll create a private, single-use link for their email.
+        We&apos;ll email a private, single-use invitation to this address.
       </p>
       <input type="hidden" name="companyId" value={data.company.id} />
       <label className="sr-only" htmlFor="invite-email">
@@ -687,9 +1007,21 @@ export function InviteForm({ data }: { data: DashboardData }) {
         maxLength={254}
         required
       />
+      <label className="form-label" htmlFor="invite-role">
+        Team role
+      </label>
+      <select
+        className="form-select"
+        defaultValue="freelancer"
+        id="invite-role"
+        name="role"
+      >
+        <option value="client">Client</option>
+        <option value="freelancer">Freelancer</option>
+      </select>
       <Button type="submit" disabled={pending}>
         <Send data-icon="inline-start" />
-        {pending ? "Creating…" : "Create invite link"}
+        {pending ? "Sending…" : "Send invitation"}
       </Button>
       <ActionFeedback state={state} />
       {state.inviteToken && (
@@ -697,7 +1029,7 @@ export function InviteForm({ data }: { data: DashboardData }) {
           <span>
             Expires in 7 days · invitee must sign in with the matching email
           </span>
-          <button type="button" onClick={copyInvite}>
+          <button className="flex justify-center items-center gap-x-2" type="button" onClick={copyInvite}>
             {copied ? <Check size={14} /> : <Clipboard size={14} />}
             {copied ? " Link copied" : " Copy invite link"}
           </button>

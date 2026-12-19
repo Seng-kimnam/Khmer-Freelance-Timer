@@ -5,19 +5,20 @@ import type { ReactNode } from "react";
 import {
   ArrowLeft,
   ArrowRight,
-  BriefcaseBusiness,
   CalendarDays,
-  Check,
   Clock3,
-  DollarSign,
   Download,
   FileText,
   Plus,
   Users,
-  Zap,
 } from "lucide-react";
 import * as XLSX from "xlsx";
 import { Button } from "@/components/ui/button";
+import { PeriodReports } from "@/components/period-reports";
+import {
+  formatCambodiaDateTime,
+  formatCambodiaTime,
+} from "@/lib/time-format";
 import {
   CreateProjectDialog,
   EditProjectDialog,
@@ -25,12 +26,14 @@ import {
   ManualTimeForm,
   ManualTimeSettings,
   ProjectArchiveControl,
+  RemoveFreelancerForm,
   ProjectSymbol,
   TimerPanel,
+  WeeklyLimitForm,
 } from "@/components/tracker-forms";
 import type { DashboardData } from "@/lib/tracker";
 
-export type DashboardView = "overview" | "projects" | "team" | "project-time";
+export type DashboardView = "overview" | "projects" | "team" | "project-time" | "reports";
 
 function MetricCard({
   icon,
@@ -55,45 +58,6 @@ function MetricCard({
   );
 }
 
-const moneyFormatter = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-  maximumFractionDigits: 2,
-});
-
-function EarningsMetric({ data }: { data: DashboardData }) {
-  const segmentStartedAt =
-    data.currentSession?.status === "active"
-      ? data.currentSession.segmentStartedAt
-      : null;
-  const [now, setNow] = useState(0);
-
-  useEffect(() => {
-    if (!segmentStartedAt) return;
-    const update = () => setNow(Date.now());
-    update();
-    const interval = window.setInterval(update, 1000);
-    return () => window.clearInterval(interval);
-  }, [segmentStartedAt]);
-
-  const liveSeconds =
-    segmentStartedAt && now
-      ? Math.max(0, (now - new Date(segmentStartedAt).getTime()) / 1000)
-      : 0;
-  const totalSeconds = data.metrics.allTimeSeconds + liveSeconds;
-  const earnings =
-    (totalSeconds / 3600) * (Number(data.profile.hourlyRate) || 0);
-
-  return (
-    <MetricCard
-      icon={<DollarSign size={15} />}
-      label="All-time earnings"
-      value={moneyFormatter.format(earnings)}
-      foot={`${Math.floor(totalSeconds / 60)} tracked minutes`}
-    />
-  );
-}
-
 function Metrics({ data }: { data: DashboardData }) {
   return (
     <div className="metric-grid">
@@ -105,74 +69,17 @@ function Metrics({ data }: { data: DashboardData }) {
       />
       <MetricCard
         icon={<CalendarDays size={15} />}
-        label="Past 7 days"
+        label="This week"
         value={`${data.metrics.hoursWeek.toFixed(1)}h`}
-        foot="Time connected to real work"
+        foot="Monday–Sunday, UTC"
       />
       <MetricCard
-        icon={<Zap size={15} />}
-        label={data.role === "manager" ? "Working now" : "Timer status"}
-        value={
-          data.role === "manager"
-            ? `${data.metrics.activeWorkers}`
-            : data.currentSession?.status === "active"
-              ? "On"
-              : "Off"
-        }
-        foot={
-          data.role === "manager"
-            ? "Teammates with an active timer"
-            : data.currentSession?.status === "paused"
-              ? "Your timer is paused"
-              : "Your personal timer"
-        }
+        icon={<CalendarDays size={15} />}
+        label="This month"
+        value={`${data.metrics.hoursMonth.toFixed(1)}h`}
+        foot="Time tracked so far this month"
       />
-      <MetricCard
-        icon={<BriefcaseBusiness size={15} />}
-        label="Active projects"
-        value={`${data.projects.filter((project) => project.status === "active").length}`}
-        foot="Ready for focused work"
-      />
-      <EarningsMetric data={data} />
     </div>
-  );
-}
-
-function WeeklyChart({ data, today }: { data: DashboardData; today: string }) {
-  const maxHours = Math.max(2, ...data.weeklyHours.map((day) => day.hours));
-  return (
-    <section className="panel">
-      <div className="panel-head">
-        <div>
-          <h3>Time, at a glance</h3>
-          <p>Daily recorded time across the past week</p>
-        </div>
-        <span className="status-badge active">Last 7 days</span>
-      </div>
-      <div
-        className="chart-area"
-        role="img"
-        aria-label={`Recorded time by day. Total: ${data.metrics.hoursWeek.toFixed(1)} hours.`}
-      >
-        {data.weeklyHours.map((day) => (
-          <div className="chart-column" key={day.date}>
-            <div className="chart-bar-track">
-              <div
-                className={`chart-bar${day.date === today ? " today" : ""}`}
-                style={{
-                  height: `${Math.max(day.hours ? 5 : 2, (day.hours / maxHours) * 100)}%`,
-                }}
-              />
-            </div>
-            <span className="chart-label">{day.label}</span>
-          </div>
-        ))}
-      </div>
-      <div className="chart-legend">
-        <span>Recorded hours</span>
-        <strong>{data.metrics.hoursWeek.toFixed(1)} hrs</strong>
-      </div>
-    </section>
   );
 }
 
@@ -185,6 +92,13 @@ function EmptyState({ title, detail }: { title: string; detail: string }) {
       </div>
     </div>
   );
+}
+
+function formatCurrency(amount: number) {
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+  }).format(amount);
 }
 
 function ExcelExportButton({
@@ -273,7 +187,7 @@ function ProjectCards({
     page * PAGE_SIZE,
     (page + 1) * PAGE_SIZE,
   );
-  const canManage = data.role === "manager" || data.role === "freelancer";
+  const canManage = data.role === "client" || data.role === "freelancer";
   useEffect(
     () => setPage((current) => Math.min(current, pageCount - 1)),
     [pageCount],
@@ -364,10 +278,46 @@ function TeamPanel({ data }: { data: DashboardData }) {
                 <span>
                   {member.email} · {member.role}
                 </span>
+                {data.role === "client" && member.role === "freelancer" && (
+                  <>
+                    <div className="team-freelancer-billing">
+                      <div>
+                        <span>Hours this month</span>
+                        <strong>{member.hoursThisMonth.toFixed(1)}h</strong>
+                      </div>
+                      <div>
+                        <span>Rate</span>
+                        <strong>
+                          {formatCurrency(Number(member.hourlyRate))}/h
+                        </strong>
+                      </div>
+                      <div>
+                        <span>Expected bill</span>
+                        <strong>
+                          {formatCurrency(member.expectedBillThisMonth)}
+                        </strong>
+                      </div>
+                    </div>
+                    <p className="team-assigned-projects">
+                      Assigned projects:{" "}
+                      {member.assignedProjects.length
+                        ? member.assignedProjects
+                            .map((project) => project.name)
+                            .join(", ")
+                        : "None"}
+                    </p>
+                  </>
+                )}
               </div>
               <span className={`team-status${member.active ? " online" : ""}`}>
                 {member.active ? "Working" : "Away"}
               </span>
+              {member.role === "freelancer" && data.role === "client" && (
+                <div className="team-member-actions">
+                  <WeeklyLimitForm data={data} member={member} />
+                  <RemoveFreelancerForm data={data} member={member} />
+                </div>
+              )}
             </div>
           ))}
         </div>
@@ -388,7 +338,7 @@ function ReportsList({ data }: { data: DashboardData }) {
         <div>
           <h3>Recent work reports</h3>
           <p>
-            {data.role === "manager"
+            {data.role === "client"
               ? "The latest notes from your team"
               : "Your recent daily notes"}
           </p>
@@ -430,14 +380,12 @@ function TimeHistory({
   projectId?: string;
 }) {
   const [now, setNow] = useState<number | null>(null);
-  const [mounted, setMounted] = useState(false);
   const entries = projectId
     ? data.timeEntries.filter((entry) => entry.projectId === projectId)
     : data.timeEntries;
 
   useEffect(() => {
     setNow(Date.now());
-    setMounted(true);
   }, []);
 
   return (
@@ -446,7 +394,7 @@ function TimeHistory({
         <div>
           <h3>Recent time</h3>
           <p>
-            {data.role === "manager"
+            {data.role === "client"
               ? "Team activity over the past week"
               : "Your recorded work intervals"}
           </p>
@@ -459,17 +407,17 @@ function TimeHistory({
             const endTime = entry.endedAt
               ? new Date(entry.endedAt).getTime()
               : now;
+            const cappedEndTime =
+              endTime === null || !entry.autoStopAt
+                ? endTime
+                : Math.min(endTime, new Date(entry.autoStopAt).getTime());
             const duration =
-              endTime === null
+              cappedEndTime === null
                 ? null
-                : Math.max(0, endTime - new Date(entry.startedAt).getTime());
-            const dateOptions = {
-              weekday: "short" as const,
-              hour: "numeric" as const,
-              minute: "2-digit" as const,
-            };
-            const startedAt = new Date(entry.startedAt);
-            const endedAt = entry.endedAt ? new Date(entry.endedAt) : null;
+                : Math.max(
+                    0,
+                    cappedEndTime - new Date(entry.startedAt).getTime(),
+                  );
             return (
               <article className="report-row" key={entry.id}>
                 <div className="report-row-head">
@@ -485,21 +433,9 @@ function TimeHistory({
                   </span>
                 </div>
                 <p>
-                  {startedAt.toLocaleString(
-                    "en-US",
-                    mounted ? dateOptions : { ...dateOptions, timeZone: "UTC" },
-                  )}
-                  {endedAt
-                    ? ` — ${endedAt.toLocaleTimeString(
-                        "en-US",
-                        mounted
-                          ? { hour: "numeric", minute: "2-digit" }
-                          : {
-                              hour: "numeric",
-                              minute: "2-digit",
-                              timeZone: "UTC",
-                            },
-                      )}`
+                  {formatCambodiaDateTime(entry.startedAt)}
+                  {entry.endedAt
+                    ? ` — ${formatCambodiaTime(entry.endedAt)}`
                     : " — In progress"}
                 </p>
               </article>
@@ -565,7 +501,7 @@ export function DashboardPanels({
                   People: project.peopleCount,
                 }))}
               />
-              {(data.role === "manager" || data.role === "freelancer") && (
+              {(data.role === "client" || data.role === "freelancer") && (
                 <CreateProjectDialog data={data} />
               )}
             </div>
@@ -646,63 +582,22 @@ export function DashboardPanels({
       </>
     );
 
+  if (view === "reports")
+    return <PeriodReports data={data} today={today} />;
+
   return (
     <>
       <div className="welcome-row">
         <div>
           <h2>Good work, {data.profile.name.split(" ")[0]}.</h2>
           <p>
-            {data.role === "manager"
+            {data.role === "client"
               ? "Here’s the rhythm of your team today."
               : "Here’s your workday, all in one place."}
           </p>
         </div>
-        <span className="role-pill">
-          <Check size={13} />
-          {data.role === "manager"
-            ? "Business owner"
-            : data.role === "freelancer"
-              ? "Freelancer"
-              : "Employee"}
-        </span>
       </div>
       <Metrics data={data} />
-      <div className="content-grid">
-        <div className="content-stack">
-          <WeeklyChart data={data} today={today} />
-          {data.role !== "employee" && <ReportsList data={data} />}
-        </div>
-        <div className="content-stack">
-          <TimerPanel data={data} />
-          {data.role === "manager" ? (
-            <TeamPanel data={data} />
-          ) : (
-            <TimeHistory data={data} />
-          )}
-          {data.role === "manager" && (
-            <div className="panel quick-link-panel">
-              <h3>Keep the team moving</h3>
-              <p>Create a focused project or bring the next teammate in.</p>
-              <div className="quick-link-actions">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => onViewChange("projects")}
-                >
-                  Add a project <ArrowRight data-icon="inline-end" />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => onViewChange("team")}
-                >
-                  Open team <ArrowRight data-icon="inline-end" />
-                </Button>
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
     </>
   );
 }
