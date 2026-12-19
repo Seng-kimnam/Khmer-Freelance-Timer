@@ -4,6 +4,7 @@ import {
   useActionState,
   useCallback,
   useEffect,
+  useId,
   useOptimistic,
   useRef,
   useState,
@@ -18,6 +19,7 @@ import {
   Plus,
   Send,
   Square,
+  Trash2,
   TimerReset,
   UserMinus,
 } from "lucide-react";
@@ -28,6 +30,7 @@ import {
   createProjectAction,
   removeFreelancerAction,
   setFreelancerWeeklyLimitAction,
+  removeTimeEntryAction,
   setHourlyRateAction,
   setManualTimeAction,
   setProjectArchivedAction,
@@ -59,6 +62,97 @@ function formatUsd(amount: number) {
     minimumFractionDigits: 4,
     maximumFractionDigits: 4,
   }).format(amount);
+}
+
+export function RemoveTimeEntryButton({
+  companyId,
+  entryId,
+  projectName,
+}: {
+  companyId: string;
+  entryId: string;
+  projectName: string;
+}) {
+  const [state, action, pending] = useActionState(
+    removeTimeEntryAction,
+    initialActionState,
+  );
+  const [open, setOpen] = useState(false);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const descriptionId = useId();
+  const close = useCallback(() => setOpen(false), []);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (open && !dialog.open) dialog.showModal();
+    if (!open && dialog.open) dialog.close();
+  }, [open]);
+
+  useEffect(() => {
+    if (state.ok) close();
+  }, [close, state.ok]);
+
+  return (
+    <>
+      <Button
+        aria-label={`Delete time entry for ${projectName}`}
+        className="delete-entry-trigger"
+        onClick={() => setOpen(true)}
+        size="icon-sm"
+        title="Delete time entry"
+        type="button"
+        variant="ghost"
+      >
+        <Trash2 />
+      </Button>
+      <dialog
+        aria-describedby={descriptionId}
+        aria-labelledby={titleId}
+        className="delete-confirm-dialog"
+        onCancel={close}
+        onClick={(event) => {
+          if (event.target === dialogRef.current) close();
+        }}
+        onClose={close}
+        ref={dialogRef}
+      >
+        <span className="delete-confirm-icon" aria-hidden="true">
+          <Trash2 size={20} />
+        </span>
+        <h2 id={titleId}>Delete time entry?</h2>
+        <p className="py-4" id={descriptionId}>
+          Remove the time entry for <strong>{projectName}</strong>? This cannot
+          be undone.
+        </p>
+        <form action={action} className="delete-confirm-form">
+          <input name="companyId" type="hidden" value={companyId} />
+          <input name="entryId" type="hidden" value={entryId} />
+          <div className="delete-confirm-actions">
+            <Button
+              autoFocus
+              disabled={pending}
+              onClick={close}
+              type="button"
+              variant="outline"
+            >
+              Cancel
+            </Button>
+            <Button
+              className="delete-confirm-submit"
+              disabled={pending}
+              type="submit"
+            >
+              <Trash2 data-icon="inline-start" />
+              {pending ? "Deleting…" : "Delete entry"}
+            </Button>
+          </div>
+          <ActionFeedback state={state} />
+        </form>
+      </dialog>
+    </>
+  );
 }
 
 export function TimerPanel({
@@ -109,9 +203,7 @@ export function TimerPanel({
         }
       } else if (!currentSession && intent === "start") {
         const projectId = formData.get("projectId");
-        const project = data.projects.find(
-          (item) => item.id === projectId,
-        );
+        const project = data.projects.find((item) => item.id === projectId);
         if (project) {
           const startedAt = new Date().toISOString();
           setOptimisticSession({
@@ -242,7 +334,10 @@ export function TimerPanel({
     ) {
       return;
     }
-    const delay = Math.max(0, new Date(session.autoStopAt).getTime() - Date.now());
+    const delay = Math.max(
+      0,
+      new Date(session.autoStopAt).getTime() - Date.now(),
+    );
     const timeout = window.setTimeout(
       () => autoStopFormRef.current?.requestSubmit(),
       delay,
@@ -305,7 +400,9 @@ export function TimerPanel({
               inputMode="decimal"
               defaultValue={hourlyRate.toFixed(2)}
               required
-              aria-describedby={!hasHourlyRate ? "hourly-rate-required" : undefined}
+              aria-describedby={
+                !hasHourlyRate ? "hourly-rate-required" : undefined
+              }
             />
             <Button variant="outline" type="submit" disabled={ratePending}>
               {ratePending ? "Saving…" : "Save rate"}
@@ -324,8 +421,8 @@ export function TimerPanel({
               <div className="timer-session-warning" role="status">
                 <p>
                   You have a {sessionOnAnotherProject.status} timer on{" "}
-                  {sessionOnAnotherProject.projectName}. Stop it before
-                  starting a timer for this project.
+                  {sessionOnAnotherProject.projectName}. Stop it before starting
+                  a timer for this project.
                 </p>
                 <Button
                   onClick={() =>
@@ -345,8 +442,8 @@ export function TimerPanel({
               <div className="timer-session-warning" role="status">
                 <p>
                   You have a {otherWorkspaceSession.status} timer in{" "}
-                  {otherWorkspaceSession.companyName}. Open that workspace
-                  to manage it before starting another timer.
+                  {otherWorkspaceSession.companyName}. Open that workspace to
+                  manage it before starting another timer.
                 </p>
                 {data.companies.some(
                   (company) => company.id === otherWorkspaceSession.companyId,
@@ -402,7 +499,8 @@ export function TimerPanel({
                   Boolean(sessionOnAnotherProject) ||
                   Boolean(otherWorkspaceSession) ||
                   !hasHourlyRate ||
-                  (remainingWeekSeconds !== null && remainingWeekSeconds <= 0) ||
+                  (remainingWeekSeconds !== null &&
+                    remainingWeekSeconds <= 0) ||
                   !data.projects.some((project) => project.status === "active")
                 }
               >
@@ -501,8 +599,7 @@ export function ManualTimeForm({
   const [endOffset, setEndOffset] = useState(0);
   const activeProjects = data.projects.filter(
     (project) =>
-      project.status === "active" &&
-      (!projectId || project.id === projectId),
+      project.status === "active" && (!projectId || project.id === projectId),
   );
   return (
     <form action={action} className="panel form-panel">
@@ -853,7 +950,9 @@ function ProjectForm({
       {data.role === "client" && (
         <fieldset className="project-assignees">
           <legend>Assign freelancers</legend>
-          <p>Only selected freelancers can view and track time on this project.</p>
+          <p>
+            Only selected freelancers can view and track time on this project.
+          </p>
           {data.team.some((member) => member.role === "freelancer") ? (
             <div className="project-assignee-list">
               {data.team
@@ -880,7 +979,9 @@ function ProjectForm({
                 })}
             </div>
           ) : (
-            <p className="form-hint">Invite freelancers before assigning them.</p>
+            <p className="form-hint">
+              Invite freelancers before assigning them.
+            </p>
           )}
         </fieldset>
       )}
@@ -974,7 +1075,10 @@ export function InviteForm({ data }: { data: DashboardData }) {
     if (!state.inviteToken) return;
     try {
       await navigator.clipboard.writeText(
-        new URL(`/join/${state.inviteToken}`, getAppUrl(window.location.origin)).toString(),
+        new URL(
+          `/join/${state.inviteToken}`,
+          getAppUrl(window.location.origin),
+        ).toString(),
       );
       setCopied(true);
       showToast({ message: "Invite link copied.", ok: true });
@@ -1029,7 +1133,11 @@ export function InviteForm({ data }: { data: DashboardData }) {
           <span>
             Expires in 7 days · invitee must sign in with the matching email
           </span>
-          <button className="flex justify-center items-center gap-x-2" type="button" onClick={copyInvite}>
+          <button
+            className="flex justify-center items-center gap-x-2"
+            type="button"
+            onClick={copyInvite}
+          >
             {copied ? <Check size={14} /> : <Clipboard size={14} />}
             {copied ? " Link copied" : " Copy invite link"}
           </button>

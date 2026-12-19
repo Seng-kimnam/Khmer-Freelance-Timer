@@ -28,6 +28,7 @@ import {
   ProjectArchiveControl,
   RemoveFreelancerForm,
   ProjectSymbol,
+  RemoveTimeEntryButton,
   TimerPanel,
   WeeklyLimitForm,
 } from "@/components/tracker-forms";
@@ -380,13 +381,24 @@ function TimeHistory({
   projectId?: string;
 }) {
   const [now, setNow] = useState<number | null>(null);
+  const [page, setPage] = useState(0);
   const entries = projectId
     ? data.timeEntries.filter((entry) => entry.projectId === projectId)
     : data.timeEntries;
+  const pageCount = Math.max(1, Math.ceil(entries.length / PAGE_SIZE));
+  const visibleEntries = entries.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
 
   useEffect(() => {
     setNow(Date.now());
   }, []);
+
+  useEffect(() => {
+    setPage(0);
+  }, [projectId]);
+
+  useEffect(() => {
+    setPage((current) => Math.min(current, pageCount - 1));
+  }, [pageCount]);
 
   return (
     <section className="panel">
@@ -402,46 +414,63 @@ function TimeHistory({
         <Clock3 size={16} color="var(--accent)" />
       </div>
       {entries.length ? (
-        <div className="report-list">
-          {entries.map((entry) => {
-            const endTime = entry.endedAt
-              ? new Date(entry.endedAt).getTime()
-              : now;
-            const cappedEndTime =
-              endTime === null || !entry.autoStopAt
-                ? endTime
-                : Math.min(endTime, new Date(entry.autoStopAt).getTime());
-            const duration =
-              cappedEndTime === null
-                ? null
-                : Math.max(
-                    0,
-                    cappedEndTime - new Date(entry.startedAt).getTime(),
-                  );
-            return (
-              <article className="report-row" key={entry.id}>
-                <div className="report-row-head">
-                  <strong>
-                    {entry.name} · {entry.projectName}
-                    {entry.source === "manual" ? " · manual" : ""}
-                  </strong>
-                  <span>
-                    {duration === null
-                      ? "—"
-                      : (duration / 3_600_000).toFixed(1)}{" "}
-                    hrs
-                  </span>
-                </div>
-                <p>
-                  {formatCambodiaDateTime(entry.startedAt)}
-                  {entry.endedAt
-                    ? ` — ${formatCambodiaTime(entry.endedAt)}`
-                    : " — In progress"}
-                </p>
-              </article>
-            );
-          })}
-        </div>
+        <>
+          <div className="report-list">
+            {visibleEntries.map((entry) => {
+              const endTime = entry.endedAt
+                ? new Date(entry.endedAt).getTime()
+                : now;
+              const cappedEndTime =
+                endTime === null || !entry.autoStopAt
+                  ? endTime
+                  : Math.min(endTime, new Date(entry.autoStopAt).getTime());
+              const duration =
+                cappedEndTime === null
+                  ? null
+                  : Math.max(
+                      0,
+                      cappedEndTime - new Date(entry.startedAt).getTime(),
+                    );
+              return (
+                <article className="report-row" key={entry.id}>
+                  <div className="report-row-head">
+                    <strong>
+                      {entry.name} · {entry.projectName}
+                      {entry.source === "manual" ? " · manual" : ""}
+                    </strong>
+                    <div className="time-entry-meta">
+                      <span>
+                        {duration === null
+                          ? "—"
+                          : (duration / 3_600_000).toFixed(1)}{" "}
+                        hrs
+                      </span>
+                      {entry.clerkUserId === data.profile.id &&
+                        entry.removable && (
+                          <RemoveTimeEntryButton
+                            companyId={data.company.id}
+                            entryId={entry.id}
+                            projectName={entry.projectName}
+                          />
+                        )}
+                    </div>
+                  </div>
+                  <p>
+                    {formatCambodiaDateTime(entry.startedAt)}
+                    {entry.endedAt
+                      ? ` — ${formatCambodiaTime(entry.endedAt)}`
+                      : " — In progress"}
+                  </p>
+                </article>
+              );
+            })}
+          </div>
+          <Pagination
+            page={page}
+            pageCount={pageCount}
+            onPageChange={setPage}
+          />
+        </>
       ) : (
         <EmptyState
           title="No time recorded yet"

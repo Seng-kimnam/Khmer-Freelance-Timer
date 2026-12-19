@@ -1016,6 +1016,8 @@ export async function removeTimeEntryAction(
         throw new Error("Time entry changed. Refresh and try again.");
     });
 
+    revalidatePath("/project");
+    revalidatePath("/timer");
     return success("Time entry removed.");
   } catch (error) {
     return fail(error);
