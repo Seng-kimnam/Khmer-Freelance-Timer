@@ -228,6 +228,7 @@ a { color: inherit; text-decoration: none; }
 .offline-notice { display: flex; align-items: center; gap: 8px; margin: 14px auto -10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--muted); font-size: 13px; }
 .offline-notice svg { flex: none; color: var(--accent); }
 .welcome-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin-bottom: 23px; }
+.welcome-row-actions { display: flex; align-items: flex-end; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
 .welcome-row h2 { margin: 0; font-size: 29px; font-weight: 650; letter-spacing: -0.06em; }
 .welcome-row p { margin: 6px 0 0; color: var(--muted); font-size: 16px; }
 .role-pill { display: inline-flex; align-items: center; gap: 6px; padding: 6px 9px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--muted); font-size: 14px; text-transform: capitalize; }
@@ -416,6 +417,110 @@ a { color: inherit; text-decoration: none; }
 .period-report-review [data-slot="button"] { flex: 1; }
 .report-validation-help h3 { margin: 0; font-size: 15px; }
 .report-validation-help p { color: var(--muted); font-size: 13px; line-height: 1.6; }
+.monthly-report-dialog { width: min(1120px, calc(100vw - 32px)); max-width: none; max-height: min(92vh, 960px); margin: auto; padding: 22px; overflow: auto; border: 1px solid var(--line); border-radius: 16px; background: var(--background); color: var(--foreground); box-shadow: 0 24px 80px rgba(21, 39, 49, 0.24); }
+.monthly-report-dialog::backdrop { background: rgba(15, 29, 35, 0.58); backdrop-filter: blur(2px); }
+.monthly-report-modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
+.monthly-report-modal-head h2 { margin: 0; font-size: 20px; font-weight: 680; letter-spacing: -0.035em; }
+.monthly-report-modal-head p, .monthly-report-print-hint { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+.monthly-report-actions { display: flex; flex: none; align-items: center; gap: 8px; }
+.monthly-report-print-hint { margin: 0 0 12px; }
+.monthly-report-paper { padding: 32px; border: 1px solid var(--line); background: white; color: #202428; font-family: Arial, sans-serif; }
+.monthly-report-header { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; padding-bottom: 14px; border-bottom: 4px solid #176a6d; }
+.monthly-report-brand { margin: 0 0 8px; color: #176a6d; font-size: 15px; font-weight: 700; }
+.monthly-report-header h1, .monthly-report-header h2 { margin: 0; font-family: Georgia, serif; font-size: 40px; font-weight: 400; line-height: 1.05; }
+.monthly-report-period { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; text-align: right; }
+.monthly-report-period strong { font-size: 21px; }
+.monthly-report-period span { color: #70777d; font-size: 13px; }
+.monthly-report-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin: 26px 0 19px; }
+.monthly-report-metrics > div { display: flex; min-height: 88px; flex-direction: column; justify-content: space-between; padding: 14px 16px; border-radius: 11px; background: #f0f4f4; }
+.monthly-report-metrics span { color: #70777d; font-size: 14px; }
+.monthly-report-metrics strong { font-size: 27px; line-height: 1; }
+.monthly-report-section { margin-top: 20px; }
+.monthly-report-section h2 { margin: 0 0 7px; font-family: Georgia, serif; font-size: 27px; font-weight: 400; }
+.monthly-report-table-wrap { width: 100%; overflow-x: auto; }
+.monthly-report-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.monthly-report-table th, .monthly-report-table td { padding: 9px 8px; border-bottom: 1px solid #e4e6e7; text-align: left; vertical-align: top; }
+.monthly-report-table thead th { border-bottom: 2px solid #d5d9da; color: #70777d; font-weight: 500; white-space: nowrap; }
+.monthly-report-table th:nth-last-child(-n + 4), .monthly-report-table td:nth-last-child(-n + 4) { text-align: right; }
+.monthly-report-table tbody tr:last-child th, .monthly-report-table tbody tr:last-child td { border-bottom: 0; }
+.monthly-report-table .monthly-report-total { font-weight: 700; }
+.monthly-report-table .monthly-report-total th { font-weight: 700; }
+.monthly-report-daily-table th:nth-child(2), .monthly-report-daily-table td:nth-child(2) { min-width: 180px; }
+.team-timesheets-page { display: grid; gap: 14px; }
+.team-timesheets-toolbar { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
+.team-timesheets-toolbar h2 { margin: 0; font-family: Georgia, serif; font-size: 28px; font-weight: 400; }
+.team-timesheets-toolbar p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+.team-timesheets-month { display: flex; align-items: center; gap: 8px; }
+.team-timesheets-month strong { min-width: 125px; text-align: center; font-size: 14px; }
+.submitted-timesheets { padding: 15px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.submitted-timesheets .panel-head { margin-bottom: 12px; }
+.submitted-timesheets .report-row-head { align-items: center; }
+.submitted-timesheets .report-row-head a { text-decoration: none; }
+.team-timesheets-empty { margin: 0; color: var(--muted); font-size: 13px; }
+.timesheet-live-status { display: inline-flex; flex: none; align-items: center; gap: 6px; color: #176a6d; font-size: 11px; white-space: nowrap; }
+.timesheet-live-status::before { width: 7px; height: 7px; border-radius: 50%; background: currentColor; content: ""; }
+.timesheet-live-status.connecting, .timesheet-live-status.reconnecting { color: #8a6413; }
+.timesheet-live-status.error { color: #b42318; }
+.timesheet-submission-card { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(280px, 1.2fr); align-items: center; gap: 14px 22px; padding: 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.timesheet-submission-heading { display: flex; align-items: flex-start; gap: 12px; }
+.timesheet-submission-icon { display: grid; flex: none; place-items: center; width: 38px; height: 38px; border-radius: 11px; background: var(--wash); color: var(--accent); }
+.timesheet-submission-heading h3 { margin: 0; font-size: 16px; font-weight: 680; }
+.timesheet-submission-heading p { margin: 5px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.timesheet-upload-dropzone { position: relative; display: grid; min-height: 112px; place-content: center; justify-items: center; gap: 5px; padding: 14px; border: 1px dashed #aebfc0; border-radius: 11px; background: #fbfdfd; color: var(--muted); cursor: pointer; text-align: center; transition: border-color 150ms ease, background 150ms ease; }
+.timesheet-upload-dropzone:hover, .timesheet-upload-dropzone:focus-within, .timesheet-upload-dropzone.has-file { border-color: var(--accent); background: var(--wash); }
+.timesheet-upload-dropzone.pending { cursor: progress; opacity: 0.7; }
+.timesheet-upload-dropzone > svg { color: var(--accent); }
+.timesheet-upload-dropzone strong { color: var(--foreground); font-size: 13px; }
+.timesheet-upload-dropzone > span { font-size: 11px; }
+.timesheet-upload-input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.timesheet-upload-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.timesheet-selected-file { display: flex; grid-column: 2; align-items: center; gap: 9px; min-width: 0; padding: 9px 10px; border: 1px solid var(--line); border-radius: 9px; background: #fff; color: var(--accent); }
+.timesheet-selected-file > span { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 2px; }
+.timesheet-selected-file strong { overflow: hidden; color: var(--foreground); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.timesheet-selected-file small { color: var(--muted); font-size: 10px; }
+.timesheet-upload-error { grid-column: 2; margin: -7px 0 0; color: #b42318; font-size: 12px; }
+.timesheet-submission-footer { display: flex; grid-column: 1 / -1; align-items: center; justify-content: space-between; gap: 12px; }
+.timesheet-submission-footer p { margin: 0; color: var(--muted); font-size: 11px; }
+.team-timesheets-dropzone { position: relative; display: flex; min-height: 82px; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border: 1px dashed rgba(21, 39, 49, 0.24); border-radius: 11px; background: var(--surface); color: var(--muted); cursor: pointer; text-align: center; }
+.team-timesheets-dropzone:hover, .team-timesheets-dropzone.pending { border-color: var(--accent); background: var(--wash); }
+.team-timesheets-dropzone input { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; }
+.team-timesheets-dropzone svg { color: var(--accent); }
+.team-timesheets-dropzone strong { color: var(--foreground); font-size: 14px; }
+.team-timesheets-dropzone span { font-size: 12px; }
+.team-timesheets-error { margin: -7px 0 0; color: #b42318; font-size: 13px; }
+.team-timesheets-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.team-timesheets-metrics article { display: flex; min-height: 74px; flex-direction: column; justify-content: space-between; padding: 12px 14px; border-radius: 11px; background: #f0f4f4; }
+.team-timesheets-metrics span { color: var(--muted); font-size: 12px; }
+.team-timesheets-metrics strong { color: var(--foreground); font-size: 23px; line-height: 1.1; }
+.team-timesheets-table-wrap { width: 100%; overflow-x: auto; }
+.team-timesheets-table { width: 100%; border-collapse: collapse; background: var(--surface); font-size: 13px; }
+.team-timesheets-table th, .team-timesheets-table td { padding: 10px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
+.team-timesheets-table thead th { color: var(--muted); font-size: 11px; font-weight: 550; white-space: nowrap; }
+.team-timesheets-table tbody td { white-space: nowrap; }
+.team-timesheets-table tbody td:nth-child(2) { min-width: 170px; max-width: 250px; overflow: hidden; text-overflow: ellipsis; }
+.team-timesheets-table tbody td:first-child { min-width: 140px; }
+.team-timesheets-table tbody td:first-child strong, .team-timesheets-table tbody td:first-child small { display: block; }
+.team-timesheets-table tbody td:first-child small { margin-top: 3px; color: var(--muted); font-size: 10px; }
+.team-timesheets-table tbody tr:last-child td { border-bottom: 0; }
+.team-timesheets-row-actions { display: flex; align-items: center; gap: 6px; }
+.team-timesheet-remove { display: flex; align-items: center; gap: 6px; }
+.team-timesheet-remove [data-slot="button"] { color: #b42318; }
+.team-timesheet-remove .form-message { max-width: 120px; font-size: 10px; }
+.timesheet-check { color: var(--muted); }
+.timesheet-check.verified { color: #176a6d; font-weight: 650; }
+.timesheet-check.edited { color: #b42318; font-weight: 650; }
+.team-timesheets-note { margin: -7px 0 0; color: var(--muted); font-size: 11px; }
+.team-timesheet-detail-dialog { width: min(1050px, calc(100vw - 32px)); max-width: none; max-height: 90vh; margin: auto; padding: 22px; overflow: auto; border: 1px solid var(--line); border-radius: 16px; background: var(--background); color: var(--foreground); box-shadow: 0 24px 80px rgba(21, 39, 49, 0.24); }
+.team-timesheet-detail-dialog::backdrop { background: rgba(15, 29, 35, 0.55); backdrop-filter: blur(2px); }
+.team-timesheet-detail-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.team-timesheet-detail-head h2 { margin: 0; font-size: 20px; letter-spacing: -0.035em; }
+.team-timesheet-detail-head p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+.team-timesheet-import-detail { display: grid; gap: 12px; }
+.team-timesheet-import-summary { display: flex; align-items: center; gap: 18px; padding: 12px 14px; border-radius: 10px; background: var(--wash); font-size: 13px; }
+.team-timesheet-import-summary strong { font-size: 17px; }
+.team-timesheet-import-summary span:last-child { margin-left: auto; }
+.team-timesheets-table.detail-table { min-width: 620px; border: 1px solid var(--line); border-radius: 9px; }
+.team-timesheet-detail-dialog .period-reports-layout { margin-top: 15px; }
 
 @media (max-width: 1020px) {
   .app-sidebar { flex-basis: 212px; }
@@ -465,7 +570,11 @@ a { color: inherit; text-decoration: none; }
   .mobile-user .timer-exit-menu { top: calc(100% + 8px); right: 0; bottom: auto; }
   .topbar-date { font-size: 14px; }
   .dashboard-content { padding-top: 20px; }
-  .welcome-row { align-items: flex-start; margin-bottom: 17px; }
+  .welcome-row { align-items: flex-start; flex-direction: column; margin-bottom: 17px; }
+  .welcome-row-actions { justify-content: flex-start; }
+  .timesheet-submission-card { grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 14px; }
+  .timesheet-selected-file, .timesheet-upload-error { grid-column: 1; }
+  .timesheet-submission-footer { align-items: flex-start; flex-direction: column; }
   .welcome-row h2 { font-size: 24px; }
   .welcome-row p { max-width: 240px; line-height: 1.5; }
   .role-pill { font-size: 13px; }
@@ -489,6 +598,23 @@ a { color: inherit; text-decoration: none; }
   .team-member-actions { grid-column: 2; flex-wrap: wrap; justify-content: flex-start; margin: 0; }
   .team-member-actions .weekly-limit-form { width: min(100%, 280px); max-width: none; margin: 0; }
   .topbar-date svg { width: 14px; }
+  .monthly-report-dialog { padding: 14px; }
+  .monthly-report-paper { padding: 20px; }
+  .monthly-report-header h1, .monthly-report-header h2 { font-size: 32px; }
+  .monthly-report-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 18px 0; }
+  .monthly-report-metrics > div { min-height: 74px; padding: 11px; }
+  .monthly-report-metrics strong { font-size: 23px; }
+  .monthly-report-section h2 { font-size: 23px; }
+  .monthly-report-table { min-width: 680px; }
+  .team-timesheets-toolbar { align-items: flex-start; flex-direction: column; }
+  .team-timesheets-month { flex-wrap: wrap; }
+  .team-timesheets-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .team-timesheets-metrics article { min-height: 68px; padding: 10px; }
+  .team-timesheets-metrics strong { font-size: 21px; }
+  .team-timesheets-table { min-width: 860px; }
+  .team-timesheet-detail-dialog { padding: 15px; }
+  .team-timesheet-import-summary { align-items: flex-start; flex-direction: column; gap: 5px; }
+  .team-timesheet-import-summary span:last-child { margin-left: 0; }
 }
 @media (max-width: 390px) {
   .hero-actions { align-items: stretch; flex-direction: column; }
@@ -501,4 +627,18 @@ a { color: inherit; text-decoration: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .project-card, .project-edit-trigger { transition: none; }
+}
+@media print {
+  @page { size: letter; margin: 12mm; }
+  body, html { min-height: 0; background: #fff; }
+  body * { visibility: hidden !important; }
+  .monthly-report-dialog[open], .monthly-report-dialog[open] * { visibility: visible !important; }
+  .monthly-report-dialog[open] { position: absolute; inset: 0; display: block; width: 100%; max-width: none; max-height: none; margin: 0; padding: 0; overflow: visible; border: 0; border-radius: 0; background: #fff; box-shadow: none; }
+  .monthly-report-dialog::backdrop { display: none; }
+  .monthly-report-modal-head, .monthly-report-print-hint { display: none !important; }
+  .monthly-report-paper { padding: 0; border: 0; }
+  .monthly-report-header, .monthly-report-section, .monthly-report-table tr { break-inside: avoid; }
+  .monthly-report-table-wrap { overflow: visible; }
+  .monthly-report-table { min-width: 0; font-size: 10pt; }
+  .monthly-report-table th, .monthly-report-table td { padding: 6px 5px; }
 }

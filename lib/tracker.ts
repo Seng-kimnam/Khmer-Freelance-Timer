@@ -1,19 +1,22 @@
-import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm'
 import { currentUser } from '@clerk/nextjs/server'
 import { db } from '@/lib/db'
 import {
   appUsers,
   companies,
+  importedTimesheets,
   memberships,
   periodReports,
   projectMembers,
   projects,
+  submittedTimesheets,
   timeActivityAlerts,
   timeEntries,
   workReports,
   workSessions,
   type PeriodReportEntrySnapshot,
 } from '@/lib/db/schema'
+import type { MonthlyTimesheetData } from '@/lib/monthly-timesheet'
 
 export type MemberRole = 'client' | 'freelancer'
 
@@ -70,6 +73,9 @@ export type DashboardData = {
   otherWorkspaceSession: null | { companyId: string; companyName: string; status: 'active' | 'paused' }
   reports: Array<{ id: string; name: string; date: string; summary: string }>
   timeEntries: Array<{ id: string; name: string; clerkUserId: string; projectId: string; projectName: string; startedAt: string; endedAt: string | null; autoStopAt: string | null; source: string; removable: boolean }>
+  monthlyReportEntries: Array<{ id: string; projectId: string; projectName: string; startedAt: string; endedAt: string | null; autoStopAt: string | null; source: string }>
+  importedTimesheets: Array<{ id: string; freelancerId: string; freelancerName: string; periodStart: string; periodEnd: string; checksumVerified: boolean; importedAt: string; reportData: MonthlyTimesheetData }>
+  submittedTimesheets: Array<{ id: string; freelancerId: string; freelancerName: string; periodStart: string; periodEnd: string; fileChecksum: string; checksumVerified: boolean; submittedAt: string }>
   activityAlerts: Array<{ id: string; actorName: string; projectName: string; event: 'started' | 'stopped'; eventAt: string }>
   periodReports: Array<{ id: string; clerkUserId: string; name: string; periodType: 'weekly' | 'monthly'; periodStart: string; periodEnd: string; summary: string; totalSeconds: number; entriesSnapshot: PeriodReportEntrySnapshot[]; status: 'submitted' | 'approved' | 'disputed'; reviewNote: string | null }>
 }
@@ -386,6 +392,64 @@ export async function getDashboardData(
     ))
     .orderBy(desc(periodReports.periodStart), desc(periodReports.createdAt))
     .limit(30)
+  const importedTimesheetRows = role === 'client'
+    ? await db
+        .select({
+          id: importedTimesheets.id,
+          freelancerId: importedTimesheets.freelancerId,
+          freelancerName: appUsers.displayName,
+          periodStart: importedTimesheets.periodStart,
+          periodEnd: importedTimesheets.periodEnd,
+          checksumVerified: importedTimesheets.checksumVerified,
+          importedAt: importedTimesheets.importedAt,
+          reportData: importedTimesheets.reportData,
+        })
+        .from(importedTimesheets)
+        .innerJoin(appUsers, eq(appUsers.clerkUserId, importedTimesheets.freelancerId))
+        .where(eq(importedTimesheets.companyId, companyId))
+        .orderBy(desc(importedTimesheets.periodStart), desc(importedTimesheets.importedAt))
+        .limit(300)
+    : []
+  const submittedTimesheetRows = role === 'client'
+    ? await db
+        .select({
+          id: submittedTimesheets.id,
+          freelancerId: submittedTimesheets.freelancerId,
+          freelancerName: appUsers.displayName,
+          periodStart: submittedTimesheets.periodStart,
+          periodEnd: submittedTimesheets.periodEnd,
+          fileChecksum: submittedTimesheets.fileChecksum,
+          checksumVerified: submittedTimesheets.checksumVerified,
+          submittedAt: submittedTimesheets.submittedAt,
+        })
+        .from(submittedTimesheets)
+        .innerJoin(appUsers, eq(appUsers.clerkUserId, submittedTimesheets.freelancerId))
+        .where(eq(submittedTimesheets.companyId, companyId))
+        .orderBy(desc(submittedTimesheets.periodStart), desc(submittedTimesheets.submittedAt))
+        .limit(300)
+    : []
+  const monthlyReportRows = role === 'freelancer' && visibleProjectIds.length
+    ? await db
+        .select({
+          id: timeEntries.id,
+          projectId: projects.id,
+          projectName: projects.name,
+          startedAt: timeEntries.startedAt,
+          endedAt: timeEntries.endedAt,
+          autoStopAt: timeEntries.autoStopAt,
+          source: timeEntries.source,
+        })
+        .from(timeEntries)
+        .innerJoin(projects, eq(projects.id, timeEntries.projectId))
+        .where(and(
+          eq(timeEntries.companyId, companyId),
+          eq(timeEntries.clerkUserId, clerkUserId),
+          lt(timeEntries.startedAt, monthEnd),
+          or(isNull(timeEntries.endedAt), gt(timeEntries.endedAt, monthStart)),
+          inArray(timeEntries.projectId, visibleProjectIds),
+        ))
+        .orderBy(asc(timeEntries.startedAt))
+    : []
   const reportEntryIds = role === 'client'
     ? []
     : Array.from(new Set(periodReportRows.flatMap((report) =>
@@ -466,6 +530,24 @@ export async function getDashboardData(
         }
       : null,
     reports: reportRows.map((report) => ({ id: report.id, name: report.name, date: String(report.date), summary: report.summary })),
+    monthlyReportEntries: monthlyReportRows.map((entry) => ({
+      ...entry,
+      startedAt: entry.startedAt.toISOString(),
+      endedAt: entry.endedAt?.toISOString() ?? null,
+      autoStopAt: entry.autoStopAt?.toISOString() ?? null,
+    })),
+    importedTimesheets: importedTimesheetRows.map((timesheet) => ({
+      ...timesheet,
+      periodStart: String(timesheet.periodStart),
+      periodEnd: String(timesheet.periodEnd),
+      importedAt: timesheet.importedAt.toISOString(),
+    })),
+    submittedTimesheets: submittedTimesheetRows.map((timesheet) => ({
+      ...timesheet,
+      periodStart: String(timesheet.periodStart),
+      periodEnd: String(timesheet.periodEnd),
+      submittedAt: timesheet.submittedAt.toISOString(),
+    })),
     activityAlerts: alertRows.map((alert) => ({
       ...alert,
       event: alert.event as 'started' | 'stopped',

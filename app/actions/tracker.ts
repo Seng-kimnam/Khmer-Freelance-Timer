@@ -12,15 +12,22 @@ import {
   appUsers,
   companyInvites,
   companies,
+  importedTimesheets,
   memberships,
   projectMembers,
   projects,
   periodReports,
+  submittedTimesheets,
   timeActivityAlerts,
   timeEntries,
   workReports,
   workSessions,
 } from "@/lib/db/schema";
+import {
+  getMonthlyTimesheetCanonicalData,
+  isMonthlyTimesheetData,
+  parseMonthlyTimesheetCsv,
+} from "@/lib/monthly-timesheet";
 import { sendInviteEmail } from "@/lib/invite-email";
 import { sendTimeAlertEmail } from "@/lib/time-alert-email";
 
@@ -1464,6 +1471,267 @@ export async function submitPeriodReportAction(
     ) {
       return fail(new Error("A report for this period has already been submitted."));
     }
+    return fail(error);
+  }
+}
+
+async function validateMonthlyTimesheet(
+  companyId: string,
+  reportDataValue: unknown,
+  fileChecksumValue: unknown,
+) {
+  if (!isMonthlyTimesheetData(reportDataValue))
+    throw new Error("This is not a supported monthly timesheet.");
+  if (
+    typeof fileChecksumValue !== "string" ||
+    !/^[a-f0-9]{64}$/i.test(fileChecksumValue)
+  ) {
+    throw new Error("The timesheet file is missing its integrity check.");
+  }
+  const reportData = reportDataValue;
+  if (reportData.companyId !== companyId)
+    throw new Error("This timesheet belongs to a different workspace.");
+  if (
+    reportData.entries.length > 5_000 ||
+    reportData.freelancerName.length > 200 ||
+    !Number.isFinite(Number(reportData.hourlyRate)) ||
+    Number(reportData.hourlyRate) < 0 ||
+    Number(reportData.hourlyRate) > 100_000
+  ) {
+    throw new Error("The timesheet contains invalid report values.");
+  }
+
+  const periodStartTime = Date.parse(
+    `${reportData.periodStart}T00:00:00.000Z`,
+  );
+  const periodEndTime = Date.parse(`${reportData.periodEnd}T00:00:00.000Z`);
+  if (!Number.isFinite(periodStartTime) || !Number.isFinite(periodEndTime))
+    throw new Error("The timesheet period is invalid.");
+  const periodStart = new Date(periodStartTime);
+  const expectedStart = new Date(
+    Date.UTC(periodStart.getUTCFullYear(), periodStart.getUTCMonth(), 1),
+  );
+  const expectedEnd = new Date(
+    Date.UTC(
+      periodStart.getUTCFullYear(),
+      periodStart.getUTCMonth() + 1,
+      0,
+    ),
+  );
+  if (
+    reportData.periodStart !== expectedStart.toISOString().slice(0, 10) ||
+    reportData.periodEnd !== expectedEnd.toISOString().slice(0, 10) ||
+    periodEndTime < periodStartTime ||
+    !Number.isFinite(Date.parse(reportData.generatedAt))
+  ) {
+    throw new Error("The timesheet period is invalid.");
+  }
+
+  const [freelancer] = await db
+    .select({ name: appUsers.displayName })
+    .from(memberships)
+    .innerJoin(appUsers, eq(appUsers.clerkUserId, memberships.clerkUserId))
+    .where(and(
+      eq(memberships.companyId, companyId),
+      eq(memberships.clerkUserId, reportData.freelancerId),
+      eq(memberships.role, "freelancer"),
+    ))
+    .limit(1);
+  if (!freelancer)
+    throw new Error("This freelancer is not a member of this workspace.");
+
+  const projectIds = Array.from(
+    new Set(reportData.entries.map((entry) => entry.projectId)),
+  );
+  if (projectIds.length) {
+    const validProjects = await db
+      .select({ id: projects.id })
+      .from(projects)
+      .where(and(
+        eq(projects.companyId, companyId),
+        inArray(projects.id, projectIds),
+      ));
+    if (validProjects.length !== projectIds.length)
+      throw new Error("The timesheet includes projects outside this workspace.");
+  }
+  for (const entry of reportData.entries) {
+    if (
+      entry.entryId.length > 100 ||
+      entry.projectName.length > 200 ||
+      entry.durationSeconds > 31 * 24 * 60 * 60 ||
+      !Number.isFinite(Date.parse(entry.startedAt)) ||
+      (entry.endedAt !== null && !Number.isFinite(Date.parse(entry.endedAt)))
+    ) {
+      throw new Error("The timesheet contains an invalid time entry.");
+    }
+  }
+
+  const computedChecksum = createHash("sha256")
+    .update(getMonthlyTimesheetCanonicalData(reportData))
+    .digest("hex");
+  const normalizedChecksum = fileChecksumValue.toLowerCase();
+  return {
+    reportData,
+    freelancerName: freelancer.name,
+    fileChecksum: normalizedChecksum,
+    computedChecksum,
+    checksumVerified: computedChecksum === normalizedChecksum,
+  };
+}
+
+export async function submitMonthlyTimesheetAction(
+  _state: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  try {
+    const freelancer = await requireMembership(
+      false,
+      textValue(formData, "companyId"),
+    );
+    if (freelancer.role !== "freelancer")
+      throw new Error("Only freelancers can submit timesheets.");
+    const uploadedFile = formData.get("timesheetFile");
+    if (
+      !uploadedFile ||
+      typeof uploadedFile === "string" ||
+      !uploadedFile.name.toLowerCase().endsWith(".csv") ||
+      uploadedFile.size > 800_000
+    ) {
+      throw new Error("Choose a CSV timesheet smaller than 800 KB.");
+    }
+
+    const csvContent = await uploadedFile.text();
+    const { reportData, checksum } = parseMonthlyTimesheetCsv(csvContent);
+    const validated = await validateMonthlyTimesheet(
+      freelancer.companyId,
+      reportData,
+      checksum,
+    );
+    if (validated.reportData.freelancerId !== freelancer.userId)
+      throw new Error("You can only submit your own timesheet.");
+
+    await db
+      .insert(submittedTimesheets)
+      .values({
+        companyId: freelancer.companyId,
+        freelancerId: freelancer.userId,
+        periodStart: validated.reportData.periodStart,
+        periodEnd: validated.reportData.periodEnd,
+        fileChecksum: validated.fileChecksum,
+        checksumVerified: validated.checksumVerified,
+        csvContent,
+        submittedAt: new Date(),
+      })
+      .onConflictDoUpdate({
+        target: [
+          submittedTimesheets.companyId,
+          submittedTimesheets.freelancerId,
+          submittedTimesheets.periodStart,
+        ],
+        set: {
+          periodEnd: validated.reportData.periodEnd,
+          fileChecksum: validated.fileChecksum,
+          checksumVerified: validated.checksumVerified,
+          csvContent,
+          submittedAt: new Date(),
+        },
+      });
+
+    return success(
+      `Your ${validated.reportData.periodStart.slice(0, 7)} timesheet was submitted to the client${validated.checksumVerified ? "." : " with edits detected."}`,
+    );
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+export async function importMonthlyTimesheetAction(
+  _state: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  try {
+    const client = await requireMembership(
+      true,
+      textValue(formData, "companyId"),
+    );
+    const rawTimesheet = textValue(formData, "timesheetData");
+    if (!rawTimesheet || rawTimesheet.length > 800_000)
+      throw new Error("The timesheet file is empty or too large.");
+
+    let imported: unknown;
+    try {
+      imported = JSON.parse(rawTimesheet);
+    } catch {
+      throw new Error("The timesheet file has invalid contents.");
+    }
+    if (!imported || typeof imported !== "object" || Array.isArray(imported))
+      throw new Error("The timesheet file has invalid contents.");
+    const importedRecord = imported as Record<string, unknown>;
+    const validated = await validateMonthlyTimesheet(
+      client.companyId,
+      importedRecord.reportData,
+      importedRecord.checksum,
+    );
+
+    await db
+      .insert(importedTimesheets)
+      .values({
+        companyId: client.companyId,
+        freelancerId: validated.reportData.freelancerId,
+        importedBy: client.userId,
+        periodStart: validated.reportData.periodStart,
+        periodEnd: validated.reportData.periodEnd,
+        fileChecksum: validated.fileChecksum,
+        computedChecksum: validated.computedChecksum,
+        checksumVerified: validated.checksumVerified,
+        reportData: validated.reportData,
+        importedAt: new Date(),
+      })
+      .onConflictDoUpdate({
+        target: [
+          importedTimesheets.companyId,
+          importedTimesheets.freelancerId,
+          importedTimesheets.periodStart,
+        ],
+        set: {
+          importedBy: client.userId,
+          periodEnd: validated.reportData.periodEnd,
+          fileChecksum: validated.fileChecksum,
+          computedChecksum: validated.computedChecksum,
+          checksumVerified: validated.checksumVerified,
+          reportData: validated.reportData,
+          importedAt: new Date(),
+        },
+      });
+
+    return success(
+      `${validated.freelancerName}’s ${validated.reportData.periodStart.slice(0, 7)} timesheet imported${validated.checksumVerified ? "." : " with edits detected."}`,
+    );
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+export async function removeImportedTimesheetAction(
+  _state: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  try {
+    const client = await requireMembership(
+      true,
+      textValue(formData, "companyId"),
+    );
+    const timesheetId = textValue(formData, "timesheetId");
+    const [removed] = await db
+      .delete(importedTimesheets)
+      .where(and(
+        eq(importedTimesheets.id, timesheetId),
+        eq(importedTimesheets.companyId, client.companyId),
+      ))
+      .returning({ id: importedTimesheets.id });
+    if (!removed) throw new Error("The imported timesheet was not found.");
+    return success("Imported timesheet removed.");
+  } catch (error) {
     return fail(error);
   }
 }

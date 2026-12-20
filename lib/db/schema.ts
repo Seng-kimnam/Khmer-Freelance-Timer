@@ -1,4 +1,5 @@
 import { sql } from 'drizzle-orm'
+import type { MonthlyTimesheetData } from '@/lib/monthly-timesheet'
 import {
   boolean,
   check,
@@ -181,6 +182,48 @@ export const periodReports = pgTable('period_reports', {
   check('period_reports_period_dates_check', sql`${table.periodEnd} >= ${table.periodStart}`),
   check('period_reports_total_seconds_check', sql`${table.totalSeconds} >= 0`),
   index('period_reports_company_period_idx').on(table.companyId, table.periodStart, table.status),
+])
+
+export const importedTimesheets = pgTable('imported_timesheets', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  companyId: uuid('company_id').notNull().references(() => companies.id, { onDelete: 'cascade' }),
+  freelancerId: text('freelancer_id').notNull().references(() => appUsers.clerkUserId, { onDelete: 'cascade' }),
+  importedBy: text('imported_by').notNull().references(() => appUsers.clerkUserId, { onDelete: 'cascade' }),
+  periodStart: date('period_start').notNull(),
+  periodEnd: date('period_end').notNull(),
+  fileChecksum: text('file_checksum').notNull(),
+  computedChecksum: text('computed_checksum').notNull(),
+  checksumVerified: boolean('checksum_verified').notNull(),
+  reportData: jsonb('report_data').$type<MonthlyTimesheetData>().notNull(),
+  importedAt: timestamp('imported_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  unique('imported_timesheets_company_freelancer_period_key').on(
+    table.companyId,
+    table.freelancerId,
+    table.periodStart,
+  ),
+  check('imported_timesheets_period_dates_check', sql`${table.periodEnd} >= ${table.periodStart}`),
+  index('imported_timesheets_company_period_idx').on(table.companyId, table.periodStart),
+])
+
+export const submittedTimesheets = pgTable('submitted_timesheets', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  companyId: uuid('company_id').notNull().references(() => companies.id, { onDelete: 'cascade' }),
+  freelancerId: text('freelancer_id').notNull().references(() => appUsers.clerkUserId, { onDelete: 'cascade' }),
+  periodStart: date('period_start').notNull(),
+  periodEnd: date('period_end').notNull(),
+  fileChecksum: text('file_checksum').notNull(),
+  checksumVerified: boolean('checksum_verified').notNull(),
+  csvContent: text('csv_content').notNull(),
+  submittedAt: timestamp('submitted_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  unique('submitted_timesheets_company_freelancer_period_key').on(
+    table.companyId,
+    table.freelancerId,
+    table.periodStart,
+  ),
+  check('submitted_timesheets_period_dates_check', sql`${table.periodEnd} >= ${table.periodStart}`),
+  index('submitted_timesheets_company_period_idx').on(table.companyId, table.periodStart),
 ])
 
 export const companyInvites = pgTable('company_invites', {

@@ -3,7 +3,6 @@
 import { useActionState } from "react";
 import {
   reviewPeriodReportAction,
-  submitPeriodReportAction,
 } from "@/app/actions/tracker";
 import { ActionFeedback } from "@/components/action-feedback";
 import { Button } from "@/components/ui/button";
@@ -17,67 +16,6 @@ function formatDuration(seconds: number) {
   const minutes = Math.floor((total % 3600) / 60).toString().padStart(2, "0");
   const remainder = (total % 60).toString().padStart(2, "0");
   return `${hours}:${minutes}:${remainder}`;
-}
-
-function PeriodReportForm({
-  data,
-  today,
-}: {
-  data: DashboardData;
-  today: string;
-}) {
-  const [state, action, pending] = useActionState(
-    submitPeriodReportAction,
-    initialActionState,
-  );
-  return (
-    <form action={action} className="panel form-panel">
-      <h3>Submit a time report</h3>
-      <p className="form-hint">
-        Your tracked intervals and total hours are attached for client review.
-      </p>
-      <input name="companyId" type="hidden" value={data.company.id} />
-      <label className="form-label" htmlFor="report-period-type">
-        Report period
-      </label>
-      <select
-        className="form-select"
-        defaultValue="weekly"
-        id="report-period-type"
-        name="periodType"
-      >
-        <option value="weekly">Calendar week (Monday–Sunday)</option>
-        <option value="monthly">Calendar month</option>
-      </select>
-      <label className="form-label" htmlFor="report-period-date">
-        Pick a date in the period
-      </label>
-      <input
-        className="form-control"
-        defaultValue={today}
-        id="report-period-date"
-        name="periodDate"
-        required
-        type="date"
-      />
-      <label className="form-label" htmlFor="period-report-summary">
-        Work summary
-      </label>
-      <textarea
-        className="form-textarea"
-        id="period-report-summary"
-        maxLength={1200}
-        minLength={10}
-        name="summary"
-        placeholder="Summarize what you delivered during this period."
-        required
-      />
-      <Button disabled={pending} type="submit">
-        {pending ? "Submitting…" : "Submit for review"}
-      </Button>
-      <ActionFeedback state={state} />
-    </form>
-  );
 }
 
 function ReportCard({
@@ -184,32 +122,46 @@ function ReportCard({
 
 export function PeriodReports({
   data,
-  today,
+  freelancerId,
+  periodStart,
 }: {
   data: DashboardData;
-  today: string;
+  freelancerId?: string;
+  periodStart?: string;
 }) {
+  const visibleReports = data.periodReports.filter(
+    (report) =>
+      (!freelancerId || report.clerkUserId === freelancerId) &&
+      (!periodStart || report.periodStart.slice(0, 7) === periodStart.slice(0, 7)),
+  );
+  const freelancerName = data.team.find(
+    (member) => member.id === freelancerId,
+  )?.name;
+
   return (
     <div className="content-grid period-reports-layout">
-      <div className="content-stack">
-        {data.role === "freelancer" && (
-          <PeriodReportForm data={data} today={today} />
-        )}
+      {/* <div className="content-stack">
         <section className="panel">
           <div className="panel-head">
             <div>
-              <h3>{data.role === "client" ? "Reports to review" : "Your submitted reports"}</h3>
+              <h3>
+                {data.role === "client"
+                  ? freelancerName
+                    ? `Reports from ${freelancerName}`
+                    : "Reports to review"
+                  : "Your submitted reports"}
+              </h3>
               <p>
                 {data.role === "client"
                   ? "Review tracked time and approve or dispute each report."
                   : "Calendar-week and calendar-month time summaries."}
               </p>
             </div>
-            <span className="status-badge">{data.periodReports.length}</span>
+            <span className="status-badge">{visibleReports.length}</span>
           </div>
-          {data.periodReports.length ? (
+          {visibleReports.length ? (
             <div className="period-report-list">
-              {data.periodReports.map((report) => (
+              {visibleReports.map((report) => (
                 <ReportCard data={data} key={report.id} report={report} />
               ))}
             </div>
@@ -217,7 +169,7 @@ export function PeriodReports({
             <p className="form-hint">
               {data.role === "client"
                 ? "No freelancer reports have been submitted yet."
-                : "Submit a weekly or monthly report when you’re ready."}
+                : "Your previous time reports will appear here."}
             </p>
           )}
         </section>
@@ -230,7 +182,7 @@ export function PeriodReports({
             recorded intervals and total tracked time for that calendar period.
           </p>
         </section>
-      )}
+      )} */}
     </div>
   );
 }

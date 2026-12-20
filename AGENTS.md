@@ -1,3 +1,8 @@
+## Project overview
+
+freelancer can export report and submit it to client
+
+client can import it to evaluate the report 
 ## Neon database 
 Set up this app on Neon.
 1. `npm i -g neon@latest`. If that fails, use `npx neon@latest` in place of `neon`.

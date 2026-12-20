@@ -14,7 +14,10 @@ import {
 } from "lucide-react";
 import * as XLSX from "xlsx";
 import { Button } from "@/components/ui/button";
+import { MonthlyReportPreview } from "@/components/monthly-report-preview";
 import { PeriodReports } from "@/components/period-reports";
+import { SubmitTimesheetForm } from "@/components/submit-timesheet-form";
+import { TeamTimesheets } from "@/components/team-timesheets";
 import {
   formatCambodiaDateTime,
   formatCambodiaTime,
@@ -34,7 +37,7 @@ import {
 } from "@/components/tracker-forms";
 import type { DashboardData } from "@/lib/tracker";
 
-export type DashboardView = "overview" | "projects" | "team" | "project-time" | "reports";
+export type DashboardView = "overview" | "projects" | "team" | "project-time";
 
 function MetricCard({
   icon,
@@ -611,22 +614,38 @@ export function DashboardPanels({
       </>
     );
 
-  if (view === "reports")
-    return <PeriodReports data={data} today={today} />;
+  if (data.role === "client")
+    return (
+      <>
+        <Metrics data={data} />
+        <div className="section-spacer">
+          <TeamTimesheets data={data} today={today} />
+        </div>
+      </>
+    );
 
   return (
     <>
       <div className="welcome-row">
         <div>
           <h2>Good work, {data.profile.name.split(" ")[0]}.</h2>
-          <p>
-            {data.role === "client"
-              ? "Here’s the rhythm of your team today."
-              : "Here’s your workday, all in one place."}
-          </p>
+          <p>Here’s your workday, all in one place.</p>
         </div>
+        {data.role === "freelancer" && (
+          <div className="welcome-row-actions">
+            <MonthlyReportPreview data={data} today={today} />
+          </div>
+        )}
       </div>
       <Metrics data={data} />
+      {data.role === "freelancer" && (
+        <div className="section-spacer">
+          <SubmitTimesheetForm companyId={data.company.id} />
+        </div>
+      )}
+      <div className="section-spacer">
+        <PeriodReports data={data} />
+      </div>
     </>
   );
 }

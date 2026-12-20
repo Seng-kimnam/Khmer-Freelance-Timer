@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import {
   BriefcaseBusiness,
   CalendarDays,
-  ClipboardList,
   Clock3,
   LayoutDashboard,
   Settings2,
@@ -33,7 +32,6 @@ const navigation: Array<{
   { id: "overview", label: "Overview", icon: LayoutDashboard, href: "/dashboard" },
   { id: "projects", label: "Projects", icon: BriefcaseBusiness, href: "/project" },
   { id: "team", label: "Team", icon: Users, href: "/team", clientOnly: true },
-  { id: "reports", label: "Reports", icon: ClipboardList, href: "/reports" },
 ];
 
 const viewContent: Record<
@@ -49,7 +47,6 @@ const viewContent: Record<
     description: "Shared focus for the work ahead.",
   },
   team: { title: "Team", description: "People and progress, together." },
-  reports: { title: "Reports", description: "Tracked hours ready for review." },
   "project-time": {
     title: "Project time",
     description: "Track work against a project.",
@@ -73,7 +70,7 @@ export function Dashboard({
 }: {
   data: DashboardData;
   today: string;
-  route?: "dashboard" | "projects" | "timer" | "reports" | "team";
+  route?: "dashboard" | "projects" | "timer" | "team";
   selectedProjectId?: string;
 }) {
   const [dashboardView, setDashboardView] =
@@ -83,11 +80,9 @@ export function Dashboard({
       ? "projects"
       : route === "timer"
         ? "project-time"
-        : route === "reports"
-          ? "reports"
-          : route === "team"
-            ? "team"
-            : dashboardView;
+        : route === "team"
+          ? "team"
+          : dashboardView;
   const [online, setOnline] = useState(true);
   const [dateLabel, setDateLabel] = useState(() =>
     new Intl.DateTimeFormat("en-US", {
@@ -204,11 +199,9 @@ export function Dashboard({
         ? "/project"
         : route === "timer"
           ? "/timer"
-          : route === "reports"
-            ? "/reports"
-            : route === "team"
-              ? "/team"
-              : "/dashboard";
+          : route === "team"
+            ? "/team"
+            : "/dashboard";
     router.push(`${path}?companyId=${encodeURIComponent(companyId)}`);
   }
   function openProjectTime(projectId: string) {
@@ -223,10 +216,6 @@ export function Dashboard({
     }
     if (nextView === "project-time") {
       router.push(`/timer?companyId=${encodeURIComponent(data.company.id)}`);
-      return;
-    }
-    if (nextView === "reports") {
-      router.push(`/reports?companyId=${encodeURIComponent(data.company.id)}`);
       return;
     }
     if (nextView === "team") {

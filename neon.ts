@@ -3,6 +3,14 @@ import { defineConfig } from "@neon/config/v1";
 export default defineConfig({
   // Declare your Neon services here
   auth: false,
+  preview: {
+    realtime: {
+      allowedOrigins: [
+        "https://freelance-timerkh.online",
+        "http://localhost:3000",
+      ],
+    },
+  },
   // Branch policy: per-branch tuning
   branch: (branch) => {
     if (branch.isDefault) {
